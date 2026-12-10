@@ -1,5 +1,5 @@
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbw6q_5ZaIGrekeBwZ5TKh6X1GpWkFHsa5i6whdwacQkTEa-vvNezHlxFMEQFKZkmm5ffQ/exec';
-var APP_VERSION = '20261210i';
+var APP_VERSION = '20261210j';
 var currentUser = null;
 var currentBagian = null;
 var pinBuffer = '';
@@ -1709,8 +1709,19 @@ menus.push({id:'s-slip-gaji', icon:'receipt', bg:'#e0f2fe', label:'Slip Gaji', s
  }, function(){});
 }
 
-// Badge angka pada kartu menu (Home) untuk hal yang menunggu persetujuan.
+// Badge angka pada kartu menu (Home) DAN sidebar untuk hal yang menunggu persetujuan.
 function setMenuBadgeJumlah(screenId, jumlah) {
+ document.querySelectorAll('.pc-nav-item[data-screen="' + screenId + '"]').forEach(function (item) {
+  var lamaNav = item.querySelector('.menu-badge');
+  if (lamaNav) lamaNav.remove();
+  if (jumlah > 0) {
+   var nb = document.createElement('span');
+   nb.className = 'menu-badge';
+   nb.style.cssText = 'margin-left:auto;background:#dc2626;color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 5px';
+   nb.textContent = jumlah > 99 ? '99+' : jumlah;
+   item.appendChild(nb);
+  }
+ });
  document.querySelectorAll('.menu-card').forEach(function (card) {
   var oc = card.getAttribute('onclick') || '';
   if (oc.indexOf("goTo('" + screenId + "')") === -1) return;
