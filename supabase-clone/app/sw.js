@@ -1,4 +1,4 @@
-const APP_VERSION = '20261124e';
+const APP_VERSION = '20261130g';
 const CACHE_NAME = 'hosela-hub-' + APP_VERSION;
 const ASSETS = [
   './',
@@ -12,6 +12,7 @@ const ASSETS = [
   './js/photo-storage.js',
   './js/preview.js',
   './js/real-backend.js',
+  './js/work-checklist.js',
   './js/supabase-client.js',
   './assets/logo.png',
   './assets/logo-icon.svg',

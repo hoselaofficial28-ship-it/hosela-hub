@@ -6,6 +6,14 @@
 
   function profileRow(p) { return Array.isArray(p) ? p[0] : p; }
 
+  function workChecklistErrorMessage(error) {
+    if (error && (error.code === 'PGRST202' ||
+        /could not find the function public\.(get_owner_work_checklist|get_my_work_checklist|submit_absensi_camera_checked)/i.test(error.message || ''))) {
+      return 'Fitur Checklist Kerja belum terpasang di Supabase yang terhubung. Migrasi database checklist perlu dijalankan terlebih dahulu.';
+    }
+    return (error && error.message) || 'Koneksi Supabase gagal.';
+  }
+
   async function edgeFunctionErrorMessage(error, fallback) {
     try {
       if (error && error.context && typeof error.context.json === 'function') {
@@ -134,10 +142,11 @@ function rapikanDendaRekap(b) {
     // attachAbsensiPhoto di bawah.
     submitAbsensiCamera: async function (args) {
       var tipe = args[2], lat = args[4], lng = args[5], accuracy = args[6];
-      var r = await window.sb.rpc('submit_absensi_camera', {
-        p_tipe: tipe, p_lat: lat, p_lng: lng, p_akurasi: Math.round(accuracy || 0)
+      var r = await window.sb.rpc('submit_absensi_camera_checked', {
+        p_tipe: tipe, p_lat: lat, p_lng: lng, p_akurasi: Math.round(accuracy || 0),
+        p_answers: args[8] || []
       });
-      if (r.error) return { success: false, msg: r.error.message };
+      if (r.error) return { success: false, msg: workChecklistErrorMessage(r.error) };
       return r.data;
     },
 
@@ -749,6 +758,44 @@ function rapikanDendaRekap(b) {
         p_bagian: args[0], p_jabatan: args[1], p_link: args[2]
       });
       if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+
+    getMyWorkChecklist: async function () {
+      var r = await window.sb.rpc('get_my_work_checklist');
+      if (r.error) return { success: false, msg: workChecklistErrorMessage(r.error), tasks: [] };
+      return r.data;
+    },
+
+    getOwnerWorkChecklist: async function () {
+      var r = await window.sb.rpc('get_owner_work_checklist');
+      if (r.error) return { success: false, msg: workChecklistErrorMessage(r.error), tasks: [], people: [], roles: [] };
+      return r.data;
+    },
+
+    saveWorkChecklistTask: async function (args) {
+      var r = await window.sb.rpc('save_work_checklist_task', { p_payload: args[0] });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+
+    addWorkChecklistRole: async function (args) {
+      var r = await window.sb.rpc('add_work_checklist_role', { p_bagian: args[0], p_jabatan: args[1] });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+
+    setWorkChecklistUserRole: async function (args) {
+      var r = await window.sb.rpc('set_work_checklist_user_role', {
+        p_user_id: args[0], p_bagian: args[1], p_jabatan: args[2]
+      });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+
+    getOwnerWorkChecklistReport: async function (args) {
+      var r = await window.sb.rpc('get_owner_work_checklist_report', { p_from: args[0], p_to: args[1] });
+      if (r.error) return { success: false, msg: r.error.message, rows: [] };
       return r.data;
     },
 

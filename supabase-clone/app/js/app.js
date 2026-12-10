@@ -1,5 +1,5 @@
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbw6q_5ZaIGrekeBwZ5TKh6X1GpWkFHsa5i6whdwacQkTEa-vvNezHlxFMEQFKZkmm5ffQ/exec';
-var APP_VERSION = '20261124e';
+var APP_VERSION = '20261130g';
 var currentUser = null;
 var currentBagian = null;
 var pinBuffer = '';
@@ -932,6 +932,7 @@ function goTo(id) {
  if (id === 's-pengumuman') loadPengumuman();
  if (id === 's-ide') loadIde();
  if (id === 's-jobdesk') loadJobdeskList();
+ if (id === 's-work-checklist') loadWorkChecklist();
  if (id === 's-kalender') loadKalender();
  if (id === 's-manage-users') loadUsers();
  if (id === 's-shift-settings') loadShiftSettings();
@@ -1519,6 +1520,7 @@ function loadHome(forceRefresh) {
 
  var menus = [
  {id:'s-jobdesk', icon:'clipboard', bg:'#dbeafe', label:'Jobdesk', sub:'Tugas & tanggung jawab'},
+ {id:'s-work-checklist', icon:'check', bg:'#dcfce7', label:'Checklist Kerja', sub:'Tugas harian & terjadwal'},
  {id:'s-pengumuman', icon:'megaphone', bg:'#fef3c7', label:'Pengumuman', sub:'Info dari owner'},
  {id:'s-ide', icon:'idea', bg:'#d1fae5', label:'Ide Tim', sub:'Sampaikan idemu'},
  {id:'s-papan-peringkat', icon:'trophy', bg:'#fef3c7', label:'Papan Peringkat', sub:'Kinerja tim'},
@@ -2010,21 +2012,25 @@ function renderAbsensiDetailHtml(res, bulanKey, scopeId) {
  var dendaItems = [];
  var _dendaTeks = Object.create(null);
  var _dendaGanda = 0;
- function tambahDenda(teks, nominal) {
-  var kunci = String(teks || "").trim();
+ function kunciItem(d) {
+  return String(((d && (d.tanggal || d.tgl)) || "") + "|" + ((d && (d.jam || d.waktu)) || "") + "|" + ((d && d.keterangan) || "") + "|" + ((d && d.nilai) || ""));
+ }
+ // Kunci memakai tanggal+jam+teks supaya dua hari berbeda tidak saling menimpa.
+ function tambahDenda(teks, nominal, kunciData) {
+  var kunci = String(kunciData || teks || "").trim();
   if (!kunci) return;
   if (_dendaTeks[kunci]) { _dendaGanda += Number(nominal) || 0; return; }
   _dendaTeks[kunci] = 1;
   dendaItems.push(teks);
  }
- mingguList.forEach(function(w){ if (w.detail && w.detail.telat) w.detail.telat.forEach(function(d){ tambahDenda(detailLine(d, true), d.nilai); }); });
- if (b.detailPotonganAbsen) b.detailPotonganAbsen.forEach(function(d){ tambahDenda("Potongan Absen: "+detailLine(d, true), d.nilai); });
- if (b.detailDendaSP) b.detailDendaSP.forEach(function(d){ tambahDenda("SP: "+detailLine(d, true), d.nilai); });
+ mingguList.forEach(function(w){ if (w.detail && w.detail.telat) w.detail.telat.forEach(function(d){ tambahDenda(detailLine(d, true), d.nilai, kunciItem(d)); }); });
+ if (b.detailPotonganAbsen) b.detailPotonganAbsen.forEach(function(d){ tambahDenda("Potongan Absen: "+detailLine(d, true), d.nilai, kunciItem(d)); });
+ if (b.detailDendaSP) b.detailDendaSP.forEach(function(d){ tambahDenda("SP: "+detailLine(d, true), d.nilai, kunciItem(d)); });
  if (b.detailDendaManual && b.detailDendaManual.length) {
   dendaItems.push("Denda Manual");
-  b.detailDendaManual.forEach(function(d){ tambahDenda(formatTglJam(d.tanggal, d.jam)+detailLine(d, true), d.nilai); });
+  b.detailDendaManual.forEach(function(d){ tambahDenda(formatTglJam(d.tanggal, d.jam)+detailLine(d, true), d.nilai, kunciItem(d)); });
  }
- if (b.detailPotonganIzin) b.detailPotonganIzin.forEach(function(d){ tambahDenda(formatTglJam(d.tanggal,d.jam)+detailLine(d,true), d.nilai); });
+ if (b.detailPotonganIzin) b.detailPotonganIzin.forEach(function(d){ tambahDenda(formatTglJam(d.tanggal,d.jam)+detailLine(d,true), d.nilai, kunciItem(d)); });
  var totalDendaTampil = Math.max(0, (Number(b.totalDenda) || 0) - _dendaGanda);
  if (totalDendaTampil > 0) html += dropdown("Estimasi Denda & Potongan Izin", "#fee2e2", "#991b1b", dendaItems, totalDendaTampil);
 
@@ -2090,7 +2096,7 @@ function startHomeClock() {
 function menuCategory(m) {
  if (['s-absensi-camera','s-catatan-kehadiran','s-izin','s-slip-gaji'].indexOf(m.id) !== -1) return 'Kehadiran & Personal';
  if (['s-kelola-izin','s-payroll','s-setting-gaji','s-sanksi-manual','s-review-telat','s-laporan-absensi','s-kalender','s-shift-settings'].indexOf(m.id) !== -1) return 'Finance & Owner';
- if (['s-jobdesk','s-kpi-check','s-papan-peringkat','s-peraturan'].indexOf(m.id) !== -1) return 'Kerja & Produktivitas';
+ if (['s-jobdesk','s-work-checklist','s-kpi-check','s-papan-peringkat','s-peraturan'].indexOf(m.id) !== -1) return 'Kerja & Produktivitas';
  if (['s-pengumuman','s-ide','s-notifikasi','s-tambah-pengumuman'].indexOf(m.id) !== -1) return 'Komunikasi Tim';
  return 'Akun';
 }
@@ -4382,6 +4388,7 @@ function keluarLayarPenuhKamera() {
 }
 
 function loadAbsensiCamera() {
+ if (typeof workChecklistCloseCheckout === 'function') workChecklistCloseCheckout();
  // Kamera dipakai layar penuh supaya wajah + oval jadi pusat perhatian.
  masukLayarPenuhKamera();
  // Kamera ada di paling atas: pastikan layar tidak terbuka pada posisi scroll lama.
@@ -5164,6 +5171,11 @@ function kirimAbsenDariKamera(tipe) {
  tampilkanKartuAbsen(tipe === 'PULANG' ? 'Pulang' : 'Masuk');
  if (!_attendancePhotoData) { showToast('Foto belum siap'); return; }
  if (!_attendanceLocation) { showToast('Membaca lokasi, tunggu sebentar…'); getAttendanceLocation(); return; }
+ if (tipe === 'PULANG') {
+  if (typeof workChecklistOpenCheckout === 'function') workChecklistOpenCheckout();
+  else showToast('Checklist belum siap. Muat ulang aplikasi.');
+  return;
+ }
  submitAttendanceCamera();
 }
 
@@ -5305,11 +5317,11 @@ function submitAttendanceCamera() {
  }
  function doSubmitAttendance() {
  if (btn) { btn.textContent = 'Mengirim...'; btn.disabled = true; btn.classList.add('btn-loading'); }
- gasCall('submitAbsensiCamera', [currentUser.id, currentUser.nama, tipe, '', _attendanceLocation.lat, _attendanceLocation.lng, _attendanceLocation.accuracy, new Date().toISOString()], function(res) {
+ gasCall('submitAbsensiCamera', [currentUser.id, currentUser.nama, tipe, '', _attendanceLocation.lat, _attendanceLocation.lng, _attendanceLocation.accuracy, new Date().toISOString(), tipe === 'PULANG' ? _workCheckoutAnswers : []], function(res) {
  finishAttendanceSubmit(res);
  }, function() {
  gasCall('getAbsensiCameraToday', [currentUser.id], function(check) {
- var latest = check && check.data && check.data[0];
+ var latest = check && check.data && check.data.find(function(item) { return item.tipe === tipe; });
  if (latest) {
  finishAttendanceSubmit({
  success: latest.status === 'DITERIMA',
@@ -5321,11 +5333,13 @@ function submitAttendanceCamera() {
  return;
  }
  resetAttendanceButton();
+ if (tipe === 'PULANG' && typeof workChecklistAfterAttendance === 'function') workChecklistAfterAttendance({ success:false, msg:'Status absensi belum pasti. Periksa Status Hari Ini sebelum mengirim ulang.' });
  updateAttendanceLocationStatus('Absensi dikirim. Status belum tersinkron, tarik layar untuk memuat ulang.', '');
  showToast('Absensi sedang diproses');
  loadAttendanceToday();
  }, function() {
  resetAttendanceButton();
+ if (tipe === 'PULANG' && typeof workChecklistAfterAttendance === 'function') workChecklistAfterAttendance({ success:false, msg:'Koneksi gagal. Periksa Status Hari Ini sebelum mengirim ulang.' });
  updateAttendanceLocationStatus('Absensi dikirim. Status belum tersinkron, tarik layar untuk memuat ulang.', '');
  showToast('Absensi sedang diproses');
  loadAttendanceToday();
@@ -5333,6 +5347,7 @@ function submitAttendanceCamera() {
  });
  }
  function finishAttendanceSubmit(res) {
+ if (typeof workChecklistAfterAttendance === 'function' && tipe === 'PULANG') workChecklistAfterAttendance(res);
  if (res && res.success && typeof tipe !== 'undefined' && tipe === 'MASUK') { setTimeout(cekShiftPopupAbsen, 1200); }
  resetAttendanceButton();
  if (!res || res.success === false) {
