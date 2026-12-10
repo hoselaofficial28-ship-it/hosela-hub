@@ -67,10 +67,15 @@
 
   var handlers = {
     validateLogin: async function (args) {
-      var nama = args[0], password = args[1];
-      var resolved = await window.sb.rpc('resolve_login_email', { p_nama: nama });
-      if (resolved.error || !resolved.data) return { success: false, msg: 'Nama atau sandi salah' };
-      var signIn = await window.sb.auth.signInWithPassword({ email: resolved.data, password: password });
+      var identifier = String(args[0] || '').trim(), password = args[1];
+      if (!identifier) return { success: false, msg: 'Isi email atau nama pengguna' };
+      var email = identifier;
+      if (identifier.indexOf('@') === -1) {
+        var resolved = await window.sb.rpc('resolve_login_email', { p_nama: identifier });
+        if (resolved.error || !resolved.data) return { success: false, msg: 'Nama atau sandi salah' };
+        email = resolved.data;
+      }
+      var signIn = await window.sb.auth.signInWithPassword({ email: email, password: password });
       if (signIn.error || !signIn.data.session) {
         var authMsg = (signIn.error && signIn.error.message) ? signIn.error.message : '';
         if (/email not confirmed/i.test(authMsg)) {
