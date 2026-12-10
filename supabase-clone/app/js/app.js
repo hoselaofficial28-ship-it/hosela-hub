@@ -1,5 +1,5 @@
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbw6q_5ZaIGrekeBwZ5TKh6X1GpWkFHsa5i6whdwacQkTEa-vvNezHlxFMEQFKZkmm5ffQ/exec';
-var APP_VERSION = '20261210d';
+var APP_VERSION = '20261210f';
 var currentUser = null;
 var currentBagian = null;
 var pinBuffer = '';
@@ -446,7 +446,7 @@ function invalidateReadCacheAfterMutation(action) {
   cancelPayroll: ['getPayrollPreview','getPayrollDetail','getPayrollEmployeeSlip','getPayrollEmployeeSlipDetail','getPublishedPayrollSlips','getNotifikasi','getHomeData'],
   submitKPILaporan: ['getKPILaporan','getPapanPeringkat','getHomeData'],
   submitIzin: ['getIzinKaryawan','getIzinPending','getIzinPendingCount','getHomeData','getNotifikasi'],
-  approveIzin: ['getIzinKaryawan','getIzinPending','getIzinPendingCount','getAbsensiRekap','getRekapBulananSemua','getHomeData','getNotifikasi'],
+  approveIzin: ['getIzinKaryawan','getIzinPending','getIzinPendingCount','getAbsensiMatrix','getAbsensiMatrixUser','getAbsensiRekap','getRekapBulananSemua','getHomeData','getNotifikasi'],
   konfirmasiAnomali: ['getAnomaliPending','getAbsensiMatrix','getAbsensiMatrixUser','getAbsensiRekap','getRekapBulananSemua','getHomeData','getNotifikasi'],
   addSanksiManual: ['getSanksiManual','getAbsensiRekap','getRekapBulananSemua','getPayrollPreview'],
   batalSanksiManual: ['getSanksiManual','getAbsensiRekap','getRekapBulananSemua','getPayrollPreview'],
@@ -3187,6 +3187,8 @@ function loadIzin() {
  var now = new Date();
  var today = now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
  document.getElementById('izin-tanggal').value = today;
+ document.getElementById('izin-tanggal-akhir').value = today;
+ sesuaikanTanggalIzin();
  toggleFotoField(document.getElementById('izin-jenis').value);
  // Load riwayat
  var hist = document.getElementById('izin-history');
@@ -3203,33 +3205,69 @@ function loadIzin() {
  });
 }
 
+function sesuaikanTanggalIzin(pertahankanAkhir) {
+ var mulai = document.getElementById('izin-tanggal').value;
+ var akhir = document.getElementById('izin-tanggal-akhir');
+ akhir.min = mulai;
+ if (mulai && (!pertahankanAkhir || !akhir.value || akhir.value < mulai)) akhir.value = mulai;
+}
+
+function daftarTanggalIzin(mulai, akhir) {
+ if (!/^\d{4}-\d{2}-\d{2}$/.test(mulai) || !/^\d{4}-\d{2}-\d{2}$/.test(akhir)) return [];
+ var awal = new Date(mulai + 'T00:00:00Z');
+ var selesai = new Date(akhir + 'T00:00:00Z');
+ if (isNaN(awal.getTime()) || isNaN(selesai.getTime()) || awal.toISOString().slice(0, 10) !== mulai || selesai.toISOString().slice(0, 10) !== akhir || selesai < awal) return [];
+ var tanggal = [];
+ for (var hari = awal; hari <= selesai; hari.setUTCDate(hari.getUTCDate() + 1)) tanggal.push(hari.toISOString().slice(0, 10));
+ return tanggal;
+}
+
 function submitIzin() {
- var tgl = document.getElementById('izin-tanggal').value;
+ var mulai = document.getElementById('izin-tanggal').value;
+ var akhir = document.getElementById('izin-tanggal-akhir').value;
+ var tanggal = daftarTanggalIzin(mulai, akhir);
  var jenis = document.getElementById('izin-jenis').value;
  var ket = document.getElementById('izin-keterangan').value.trim();
- if (!tgl) { showToast('Pilih tanggal dulu'); return; }
+ if (!mulai || !akhir) { showToast('Pilih tanggal mulai dan akhir'); return; }
+ if (!tanggal.length) { showToast('Tanggal akhir harus sama atau setelah tanggal mulai'); return; }
  if (!ket) { showToast('Keterangan wajib diisi'); return; }
  if (jenis === 'SAKIT' && !_izinPhotoData) { showToast('Foto surat dokter wajib untuk izin SAKIT'); return; }
  var btn = document.querySelector('.izin-submit-btn');
  btn.textContent = jenis === 'SAKIT' ? 'Mengunggah bukti...' : 'Mengirim...'; btn.disabled = true;
 
  function kirimPengajuan(fotoLocator) {
-  btn.textContent = 'Mengirim...';
-  gasCall('submitIzin', [currentUser.id, tgl, jenis, ket, fotoLocator || ''], function(r) {
- btn.textContent = 'Kirim Pengajuan'; btn.disabled = false;
- if (r.success) {
- document.getElementById('izin-keterangan').value = '';
- document.getElementById('izin-foto').value = '';
- _izinPhotoData = '';
- _izinPhotoTakenAt = '';
- var preview = document.getElementById('izin-foto-preview');
- var status = document.getElementById('izin-foto-status');
- if (preview) { preview.src = ''; preview.style.display = 'none'; }
- if (status) { status.textContent = ''; status.style.display = 'none'; }
- showToast('Pengajuan berhasil dikirim! ');
- loadIzin();
- } else { showToast((r && r.msg) || 'Gagal mengirim. Coba lagi.'); }
-  }, function(){ btn.textContent = 'Kirim Pengajuan'; btn.disabled = false; showToast('Koneksi gagal'); });
+  var terkirim = 0;
+  function gagal(pesan) {
+   btn.textContent = 'Kirim Pengajuan'; btn.disabled = false;
+   if (terkirim) {
+    document.getElementById('izin-tanggal').value = tanggal[terkirim];
+    sesuaikanTanggalIzin(true);
+    showToast(terkirim + ' tanggal berhasil. Periksa riwayat sebelum lanjut dari ' + tanggal[terkirim] + '. ' + pesan);
+   } else showToast(pesan);
+  }
+  function kirimBerikutnya() {
+   if (terkirim === tanggal.length) {
+    btn.textContent = 'Kirim Pengajuan'; btn.disabled = false;
+    document.getElementById('izin-keterangan').value = '';
+    document.getElementById('izin-foto').value = '';
+    _izinPhotoData = '';
+    _izinPhotoTakenAt = '';
+    var preview = document.getElementById('izin-foto-preview');
+    var status = document.getElementById('izin-foto-status');
+    if (preview) { preview.src = ''; preview.style.display = 'none'; }
+    if (status) { status.textContent = ''; status.style.display = 'none'; }
+    showToast('Pengajuan untuk ' + tanggal.length + ' tanggal berhasil dikirim!');
+    loadIzin();
+    return;
+   }
+   btn.textContent = 'Mengirim ' + (terkirim + 1) + '/' + tanggal.length + '...';
+   gasCall('submitIzin', [currentUser.id, tanggal[terkirim], jenis, ket, fotoLocator || ''], function(r) {
+    if (!r || !r.success) { gagal((r && r.msg) || 'Gagal mengirim. Coba lagi.'); return; }
+    terkirim++;
+    kirimBerikutnya();
+   }, function(){ gagal('Koneksi gagal'); });
+  }
+  kirimBerikutnya();
  }
 
  if (jenis !== 'SAKIT') { kirimPengajuan(''); return; }
@@ -3369,13 +3407,19 @@ function switchKelolaTab(tab) {
 
 function loadKelolaIzin() {
  var list = document.getElementById('kelola-izin-list');
- list.innerHTML = skelCards(3);
+ list.innerHTML = '<div class="card-title"><div class="card-dot"></div>Menunggu persetujuan</div>'+
+ '<div id="kelola-izin-pending">'+skelCards(3)+'</div>'+
+ '<div class="card-title" style="margin-top:20px"><div class="card-dot"></div>Riwayat keputusan</div>'+
+ '<div id="kelola-izin-history-list">'+skelCards(2)+'</div>'+
+ '<button type="button" class="btn btn-secondary" id="kelola-izin-history-more" style="display:none;width:100%" onclick="loadKelolaIzinHistory()">Muat riwayat lainnya</button>';
+ var pendingList = document.getElementById('kelola-izin-pending');
  gasCall('getIzinPending', [], function(data) {
+ if (document.getElementById('kelola-izin-pending') !== pendingList) return;
  if (!data || !data.length) {
- list.innerHTML = '<div class="empty-state"><div class="empty-icon"></div>Tidak ada pengajuan yang menunggu</div>';
+ pendingList.innerHTML = '<div class="empty-state"><div class="empty-icon"></div>Tidak ada pengajuan yang menunggu</div>';
  return;
  }
- list.innerHTML = data.map(function(d) {
+ pendingList.innerHTML = data.map(function(d) {
  var fotoHtml = d.linkFoto ? '<button type="button" class="btn btn-secondary" style="padding:7px 10px;font-size:11px" onclick="openIzinPhoto(\''+attendancePhotoAttr(d.linkFoto)+'\')">Lihat Surat Dokter</button>' : '';
  return '<div class="card" style="margin-bottom:10px">'+
  '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">'+
@@ -3390,7 +3434,46 @@ function loadKelolaIzin() {
  '<button class="btn" style="flex:1;padding:8px;font-size:12px;background:#fee2e2;color:#dc2626;border:none;border-radius:8px;font-weight:600;cursor:pointer" onclick="prosesIzin(\''+d.id+'\',\'DITOLAK\')"> Tolak</button>'+
  '</div></div>';
  }).join('');
- }, function(){ list.innerHTML = '<div class="empty-state">Gagal memuat</div>'; });
+ }, function(){ if (document.getElementById('kelola-izin-pending') === pendingList) pendingList.innerHTML = '<div class="empty-state">Gagal memuat</div>'; });
+ loadKelolaIzinHistory(true);
+}
+
+var _izinHistoryOffset = 0;
+function loadKelolaIzinHistory(ulang) {
+ var list = document.getElementById('kelola-izin-history-list');
+ var more = document.getElementById('kelola-izin-history-more');
+ if (!list || !more) return;
+ if (ulang) { _izinHistoryOffset = 0; list.innerHTML = skelCards(2); }
+ more.disabled = true;
+ gasCall('getIzinHistory', [_izinHistoryOffset], function(result) {
+  if (document.getElementById('kelola-izin-history-list') !== list) return;
+  more.disabled = false;
+  if (!result || !result.success) {
+   if (ulang) list.innerHTML = '<div class="empty-state">'+esc(result && result.msg || 'Gagal memuat riwayat izin')+'</div>';
+   else showToast(result && result.msg || 'Gagal memuat riwayat izin');
+   return;
+  }
+  var rows = result.rows || [];
+  var html = rows.map(function(d) {
+   var approved = d.status === 'DISETUJUI';
+   var fotoHtml = d.linkFoto ? '<button type="button" class="btn btn-secondary" style="padding:7px 10px;font-size:11px" onclick="openIzinPhoto(\''+attendancePhotoAttr(d.linkFoto)+'\')">Lihat Surat Dokter</button>' : '';
+   return '<div class="card" style="margin-bottom:10px">'+
+    '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">'+
+    '<div><b>'+esc(d.nama)+'</b><div style="font-size:11px;color:var(--text-muted)">'+esc(d.jenis)+' · '+esc(d.tanggal)+'</div>'+
+    '<div style="font-size:12px;margin-top:4px">'+esc(d.keterangan || '-')+'</div>'+
+    (fotoHtml ? '<div style="margin-top:6px">'+fotoHtml+'</div>' : '')+'</div>'+
+    '<span class="status-pill status-pill-'+(approved ? 'success' : 'danger')+'">'+(approved ? 'DISETUJUI' : 'DITOLAK')+'</span></div></div>';
+  }).join('');
+  if (ulang) list.innerHTML = html || '<div class="empty-state">Belum ada pengajuan yang diproses</div>';
+  else list.insertAdjacentHTML('beforeend', html);
+  _izinHistoryOffset += rows.length;
+  more.style.display = rows.length === 50 ? 'block' : 'none';
+ }, function() {
+  if (document.getElementById('kelola-izin-history-list') !== list) return;
+  more.disabled = false;
+  if (ulang) list.innerHTML = '<div class="empty-state">Koneksi gagal saat memuat riwayat</div>';
+  else showToast('Koneksi gagal saat memuat riwayat');
+ });
 }
 
 function openIzinPhoto(locator) {
@@ -3460,6 +3543,10 @@ function prosesIzin(izinId, status) {
  btn.disabled = false;
  if (parentDiv) parentDiv.querySelectorAll('button').forEach(function(b){ b.disabled = false; });
  if (r.success) {
+ _attendanceMatrixCache = {};
+ _attendanceRecapCache = {};
+ _attendanceEmployeeRecapCache = {};
+ _ownerAbsensiCache = {};
  showToast(status === 'DISETUJUI' ? 'Izin disetujui ' : 'Izin ditolak ');
  loadKelolaIzin();
  } else {
@@ -5577,9 +5664,10 @@ function toggleOwnerRekapDetail(userId, bulanKey, targetId, btnId) {
  btn.textContent = 'Tutup Detail';
 
  var cacheKey = userId;
+ var matrixUser = getAttendanceMatrixUserFromCache(userId, bulanKey);
  if (_ownerAbsensiCache[cacheKey]) {
  if (hasAbsensiRecapMonth(_ownerAbsensiCache[cacheKey], bulanKey)) {
- target.innerHTML = renderAbsensiDetailHtml(_ownerAbsensiCache[cacheKey], bulanKey, targetId);
+ target.innerHTML = renderAbsensiDetailHtml(attendanceRecapWithoutApprovedAbsences(_ownerAbsensiCache[cacheKey], matrixUser && matrixUser.user, bulanKey), bulanKey, targetId);
  } else {
  target.innerHTML = renderAttendanceLiveDetailForUser(userId, bulanKey, targetId);
  }
@@ -5590,7 +5678,7 @@ function toggleOwnerRekapDetail(userId, bulanKey, targetId, btnId) {
  gasCall('getAbsensiRekap', [userId], function(res) {
  _ownerAbsensiCache[cacheKey] = res;
  if (hasAbsensiRecapMonth(res, bulanKey)) {
- target.innerHTML = renderAbsensiDetailHtml(res, bulanKey, targetId);
+ target.innerHTML = renderAbsensiDetailHtml(attendanceRecapWithoutApprovedAbsences(res, matrixUser && matrixUser.user, bulanKey), bulanKey, targetId);
  } else {
  target.innerHTML = renderAttendanceLiveDetailForUser(userId, bulanKey, targetId);
  }
@@ -5788,8 +5876,9 @@ function renderAttendanceMatrix(res) {
  var leadingBlank = (firstDay + 6) % 7; // Monday-first calendar
  var dayNames = ['Sen','Sel','Rab','Kam','Jum','Sab','Min'];
  function attendanceDayStatus(item, masuk, pulang, dateObj) {
- if (item.izinTelat) return {cls:" filled leave-approved",symbol:"I",title:"Izin datang terlambat"};
  var hasTap = !!(masuk || pulang);
+ if (item.leaveApproved && !hasTap) return { cls:' filled leave-approved', symbol:'I', title:item.leaveApproved === 'SAKIT' ? 'Sakit disetujui' : 'Izin disetujui' };
+ if (item.izinTelat) return {cls:" filled leave-approved",symbol:"I",title:"Izin datang terlambat"};
  if (item.anomali && !hasTap) return { cls:' anomaly', symbol:'!', title:'Tap anomali' };
  if (item.rejected && !hasTap) return { cls:' rejected', symbol:'&times;', title:'Ditolak' };
  if (item.absen && !hasTap) return { cls:' absent', symbol:'A', title:'Absen' };
@@ -5859,7 +5948,7 @@ function renderAttendanceUserRecap(u, res) {
  var employeeLiveRecap = buildAttendanceMatrixRecap(u, res);
  if (res.employeeRecapLoading && !employeeLiveRecap.hasData) return '<div class="att-recap att-recap-muted">Memuat rekap kehadiran...</div>';
  if (res.employeeAbsensiRekap && hasAbsensiRecapMonth(res.employeeAbsensiRekap, res.bulan)) {
- return '<div class="att-recap">'+renderAbsensiDetailHtml(res.employeeAbsensiRekap, res.bulan, 'att-personal-rekap')+'</div>';
+ return '<div class="att-recap">'+renderAbsensiDetailHtml(attendanceRecapWithoutApprovedAbsences(res.employeeAbsensiRekap, u, res.bulan), res.bulan, 'att-personal-rekap')+'</div>';
  }
  if (employeeLiveRecap.hasData) return renderAttendanceLivePersonalRecap(u, res, employeeLiveRecap);
  return '<div class="att-recap att-recap-muted">Rekap '+labelBulanKey(res.bulan || '')+' belum tersedia.</div>';
@@ -5872,6 +5961,7 @@ function renderAttendanceUserRecap(u, res) {
  var hadir = parseInt(r.hadir || 0, 10) || 0;
  var telat = parseInt(r.telat || 0, 10) || 0;
  var absen = parseInt(r.absen || 0, 10) || 0;
+ if (res.rekapByUser && res.rekapByUser[String(u.id)]) absen = Math.max(0, absen - attendanceApprovedAbsenceDates(u, res.bulan).length);
  var lembur = (parseInt(r.lemburPulang || 0, 10) || 0) + (parseInt(r.lemburMinggu || 0, 10) || 0) + (parseInt(r.lemburLibur || 0, 10) || 0);
  if (liveRecap.hasData) {
  hadir = Math.max(hadir, liveRecap.hadir);
@@ -5907,6 +5997,46 @@ function hasAbsensiRecapMonth(absensiRes, bulanKey) {
  var requestedMonth = String(bulanKey || '');
  if (!requestedMonth || !absensiRes || !absensiRes.data || !absensiRes.data.length) return false;
  return absensiRes.data.some(function(x){ return String(x.bulan || '') === requestedMonth; });
+}
+
+function attendanceApprovedAbsenceDates(u, bulanKey) {
+ var dates = [];
+ Object.keys(u && u.days || {}).forEach(function(day) {
+  var item = u.days[day];
+  if (item.leaveApproved && item.absen && !item.masuk && !item.pulang)
+   dates.push(bulanKey + '-' + String(day).padStart(2, '0'));
+ });
+ return dates;
+}
+
+// Koreksi tampilan rekap tanpa mengubah ledger absensi atau perhitungan payroll.
+function attendanceRecapWithoutApprovedAbsences(rekap, u, bulanKey) {
+ var dates = attendanceApprovedAbsenceDates(u, bulanKey);
+ if (!rekap || !rekap.data || !dates.length) return rekap;
+ var approved = Object.create(null);
+ dates.forEach(function(date) { approved[date] = true; });
+ var copy = Object.assign({}, rekap);
+ copy.data = rekap.data.map(function(month) {
+  if (month.bulan !== bulanKey) return month;
+  var adjusted = Object.assign({}, month);
+  var details = Array.isArray(month.detailAbsen) ? month.detailAbsen : [];
+  var matched = Object.create(null);
+  details.forEach(function(row) {
+   var date = String(row.tanggal || row.tgl || '').slice(0, 10);
+   if (approved[date]) matched[date] = true;
+  });
+  var count = details.length ? Object.keys(matched).length : dates.length;
+  adjusted.totalAbsen = Math.max(0, (Number(month.totalAbsen) || 0) - count);
+  adjusted.detailAbsen = details.filter(function(row) { return !approved[String(row.tanggal || row.tgl || '').slice(0, 10)]; });
+  if (Array.isArray(month.mingguList)) adjusted.mingguList = month.mingguList.map(function(week) {
+   if (!week.detail || !Array.isArray(week.detail.absen)) return week;
+   return Object.assign({}, week, { detail: Object.assign({}, week.detail, {
+    absen: week.detail.absen.filter(function(row) { return !approved[String(row.tanggal || row.tgl || '').slice(0, 10)]; })
+   }) });
+  });
+  return adjusted;
+ });
+ return copy;
 }
 
 function renderAttendanceLivePersonalRecap(u, res, liveRecap) {
@@ -5975,6 +6105,7 @@ function renderAttendanceLiveDetailHtml(u, res, scopeId) {
  var masuk = item.masuk || '';
  var pulang = item.pulang || '';
  var hasTap = !!(masuk || pulang);
+ if (item.leaveApproved && !hasTap) return [item.leaveApproved === 'SAKIT' ? 'Sakit disetujui' : 'Izin disetujui', '#1d4ed8'];
  if (item.anomali && !hasTap) return ['Tap anomali', '#f59e0b'];
  if (item.rejected && !hasTap) return ['Ditolak', '#64748b'];
  if (item.absen && !hasTap) return ['Absen', '#ef4444'];
@@ -6025,6 +6156,7 @@ function buildAttendanceMatrixRecap(u, res) {
  var pulang = item.pulang || '';
  var hasTap = !!(masuk || pulang);
  var isSunday = new Date(year, month - 1, d).getDay() === 0;
+ if (item.leaveApproved && !hasTap) { out.hasData = true; continue; }
  if (item.absen && !hasTap) {
  out.absen++;
  out.hasData = true;
@@ -6050,6 +6182,7 @@ function renderAttendanceLegend() {
  { cls:'anomaly', symbol:'!', title:'Tap anomali', desc:'Perlu dicek atau dikonfirmasi Finance.' },
  { cls:'filled overtime', symbol:'+', title:'Lembur', desc:'Ada catatan lembur pada hari tersebut.' },
  { cls:'absent', symbol:'A', title:'Absen', desc:'Tidak masuk atau tidak ada tap masuk.' },
+ { cls:'filled leave-approved', symbol:'I', title:'Izin/Sakit disetujui', desc:'Pengajuan tidak masuk pada tanggal tersebut sudah disetujui.' },
  { cls:'rejected', symbol:'&times;', title:'Ditolak', desc:'Absensi ditolak oleh sistem.' },
  { cls:'filled partial', symbol:'&hellip;', title:'Belum pulang', desc:'Sudah tap masuk, belum ada tap pulang.' },
  { cls:'filled partial', symbol:'?', title:'Tanpa masuk', desc:'Ada tap pulang, tapi tidak ada tap masuk.' },

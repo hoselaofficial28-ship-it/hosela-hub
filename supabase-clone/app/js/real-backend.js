@@ -360,6 +360,23 @@
       });
     },
 
+    // Riwayat keputusan tetap berada di leave_requests; ambil bertahap untuk Owner/Finance.
+    getIzinHistory: async function (args) {
+      var offset = Math.max(0, Number(args[0]) || 0);
+      var r = await window.sb.from('leave_requests')
+        .select('id,user_id,tanggal,jenis,keterangan,status,link_foto,reviewed_at,profiles!leave_requests_user_id_fkey(nama)')
+        .in('status', ['DISETUJUI', 'DITOLAK'])
+        .order('reviewed_at', { ascending: false })
+        .range(offset, offset + 49);
+      if (r.error) return { success: false, msg: r.error.message, rows: [] };
+      return { success: true, rows: (r.data || []).map(function (row) {
+        var profile = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
+        return { id: row.id, userId: row.user_id, nama: profile && profile.nama || 'Karyawan',
+          tanggal: fmtTanggalId(row.tanggal), jenis: row.jenis, keterangan: row.keterangan,
+          status: row.status, linkFoto: row.link_foto || '' };
+      }) };
+    },
+
     // args lama: [izinId, status, actorNama] -- actorNama diabaikan, pakai auth.uid()
     approveIzin: async function (args) {
       var r = await window.sb.rpc('approve_izin', { p_izin_id: args[0], p_status: args[1] });
@@ -1217,7 +1234,8 @@
       window.sb.from('attendance_details').select('id,user_id,tanggal,waktu,tipe,keterangan').gte('tanggal', start).lte('tanggal', endKey),
       window.sb.from('attendance_anomalies').select('id,user_id,tanggal,tipe,status').gte('tanggal', start).lte('tanggal', endKey).eq('status', 'MENUNGGU'),
       window.sb.rpc('get_employee_schedule_month', { p_bulan: bulanKey, p_user_id: targetUserId || null }),
-      window.sb.rpc('get_late_leave_calendar', { p_bulan: bulanKey })
+      window.sb.rpc('get_late_leave_calendar', { p_bulan: bulanKey }),
+      window.sb.from('leave_requests').select('user_id,tanggal,jenis,keterangan,status').eq('status', 'DISETUJUI').gte('tanggal', start).lte('tanggal', endKey)
     ]);
     var failed = results.find(function (x) { return x.error; });
     if (failed) return { success: false, msg: failed.error.message };
@@ -1255,6 +1273,13 @@
       cell.absen = false;
       if (tipe === 'MASUK') { cell.masuk = jam; totalMasuk++; }
       if (tipe === 'PULANG') { cell.pulang = jam; totalPulang++; }
+    });
+    (results[6].data || []).forEach(function (row) {
+      var u = userMap[row.user_id]; if (!u) return;
+      var day = parseInt(String(row.tanggal).substring(8, 10), 10);
+      var cell = attendanceDayCell(u, day);
+      cell.leaveApproved = row.jenis;
+      cell.leaveApprovedReason = row.keterangan || '';
     });
     var employeeSchedules = results[4].data || [];
     var employeeScheduleMap = {};

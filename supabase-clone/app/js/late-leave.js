@@ -15,6 +15,7 @@ function openAttendanceDayInfo(userId,day) {
  var u=matrix.users.find(function(x){return x.id===userId;}); if(!u) return;
  var item=u.days[day] || {},date=matrix.bulan+'-'+String(day).padStart(2,'0'),note=item.leaveNote;
  var html='<p>'+esc(u.nama)+' · '+esc(date)+'</p><div class="leave-review-summary"><span>Masuk<strong>'+esc((item.masuk||'-').slice(0,5))+'</strong></span><span>Pulang<strong>'+esc((item.pulang||'-').slice(0,5))+'</strong></span></div>';
+ if (item.leaveApproved && !item.masuk && !item.pulang) html+='<span class="leave-review-badge">'+esc(item.leaveApproved === 'SAKIT' ? 'Sakit disetujui' : 'Izin disetujui')+'</span>'+(item.leaveApprovedReason?'<h4>Keterangan</h4><p class="leave-full-reason">'+esc(item.leaveApprovedReason)+'</p>':'');
  if(note) html+='<span class="leave-review-badge">'+esc(lateLeaveStatus(note.status))+'</span><h4>Alasan / keterangan</h4><p class="leave-full-reason">'+esc(note.alasan || '-')+'</p>'+(note.catatanOwner && note.catatanOwner!==note.alasan?'<h4>Catatan Owner</h4><p class="leave-full-reason">'+esc(note.catatanOwner)+'</p>':'');
  if(note && note.status==='MENUNGGU') html+='<p>Aturan telat tetap berlaku sampai Owner menyetujui.</p>';
  if(note && note.status==='DITOLAK') html+='<p>Pengajuan ditolak. Denda dan hitungan telat tetap berlaku.</p>';
