@@ -351,6 +351,11 @@ function pcRenderSidebarNav(model) {
     return '<button type="button" class="pc-nav-item' + (aktif ? ' active' : '') + '" data-screen="' + pcEscape(m.id) + '" onclick="goTo(\'' + pcEscape(m.id) + '\')" title="' + pcEscape(m.label) + '">' +
       '<span class="pc-nav-icon">' + pcIcon(m.icon) + '</span>' +
       '<span class="pc-nav-text">' + pcEscape(m.label) + '</span>' +
+ (function () {
+  var b = (typeof window !== 'undefined' && window._badgePersetujuan) || {};
+  var n = m.id === 's-review-telat' ? (Number(b.review) || 0) : (m.id === 's-kelola-izin' ? (Number(b.izin) || 0) : 0);
+  return n > 0 ? '<span class="pc-nav-badge">' + (n > 99 ? '99+' : n) + '</span>' : '';
+ })() +
       '</button>';
   }
 

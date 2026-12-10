@@ -4780,3 +4780,13 @@ details.overtime-employee-card>summary.overtime-employee-head::-webkit-details-m
 details.overtime-employee-card>summary.overtime-employee-head::after{content:'\203A';font-size:18px;color:#94a3b8;transform:rotate(90deg);transition:transform .15s;margin-left:auto}
 details.overtime-employee-card[open]>summary.overtime-employee-head::after{transform:rotate(-90deg)}
 .overtime-day-list{padding:0 14px 12px}
+
+/* Badge jumlah yang menunggu persetujuan, menempel di kanan tulisan menu sidebar */
+body:not(.phone-mode) .navbar .pc-nav-item{position:relative}
+body:not(.phone-mode) .navbar .pc-nav-item[data-badge]::after{content:attr(data-badge);position:absolute;right:10px;top:50%;
+ transform:translateY(-50%);background:#dc2626;color:#fff;border-radius:10px;min-width:18px;height:18px;
+ font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px;line-height:1}
+
+/* Badge jumlah menunggu persetujuan di sidebar */
+body:not(.phone-mode) .navbar .pc-nav-badge{margin-left:auto;background:#dc2626;color:#fff;border-radius:10px;
+ min-width:18px;height:18px;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}

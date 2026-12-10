@@ -1,5 +1,5 @@
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbw6q_5ZaIGrekeBwZ5TKh6X1GpWkFHsa5i6whdwacQkTEa-vvNezHlxFMEQFKZkmm5ffQ/exec';
-var APP_VERSION = '20261210k';
+var APP_VERSION = '20261210r';
 var currentUser = null;
 var currentBagian = null;
 var pinBuffer = '';
@@ -1712,18 +1712,15 @@ menus.push({id:'s-slip-gaji', icon:'receipt', bg:'#e0f2fe', label:'Slip Gaji', s
 
 // Badge angka pada kartu menu (Home) DAN sidebar untuk hal yang menunggu persetujuan.
 function setMenuBadgeJumlah(screenId, jumlah) {
- document.querySelectorAll('.pc-nav-item[data-screen="' + screenId + '"]').forEach(function (item) {
-  var lamaNav = item.querySelector('.menu-badge');
-  if (lamaNav) lamaNav.remove();
-  if (jumlah > 0) {
-   var nb = document.createElement('span');
-   nb.className = 'menu-badge';
-   nb.style.cssText = 'margin-left:6px;background:#dc2626;color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 5px';
-   nb.textContent = jumlah > 99 ? '99+' : jumlah;
-   var teks = item.querySelector('.pc-nav-text') || item;
-   teks.appendChild(nb);
-  }
- });
+ // Bersihkan badge lama di semua salinan menu (tiap layar punya salinan sidebar),
+ // lalu pasang HANYA pada sidebar layar yang sedang aktif.
+ // Angka badge disimpan supaya ikut dirender oleh menu sidebar.
+ window._badgePersetujuan = {
+  review: (Number(r.overtime) || 0) + (Number(r.lateLeave) || 0),
+  izin: Number(r.izin) || 0
+ };
+ if (typeof applyDesktopNavigation === 'function') applyDesktopNavigation();
+
  document.querySelectorAll('.menu-card').forEach(function (card) {
   var oc = card.getAttribute('onclick') || '';
   if (oc.indexOf("goTo('" + screenId + "')") === -1) return;
@@ -1745,9 +1742,13 @@ function terapkanBadgePersetujuan() {
  if (!currentUser || (currentUser.bagian !== 'Owner' && currentUser.bagian !== 'Finance')) return;
  gasCall('getPersetujuanPendingCount', [], function (r) {
   if (!r) return;
-  setMenuBadgeJumlah('s-review-telat', (Number(r.overtime) || 0) + (Number(r.lateLeave) || 0));
-  setMenuBadgeJumlah('s-kelola-izin', Number(r.izin) || 0);
-  setMenuBadgeJumlah('s-payroll', 0);
+  window._badgePersetujuan = {
+   review: (Number(r.overtime) || 0) + (Number(r.lateLeave) || 0),
+   izin: Number(r.izin) || 0
+  };
+  setMenuBadgeJumlah('s-review-telat', window._badgePersetujuan.review);
+  setMenuBadgeJumlah('s-kelola-izin', window._badgePersetujuan.izin);
+  if (typeof applyDesktopNavigation === 'function') applyDesktopNavigation();
  }, function () {});
 }
 
