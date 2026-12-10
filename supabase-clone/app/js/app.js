@@ -1,5 +1,5 @@
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbw6q_5ZaIGrekeBwZ5TKh6X1GpWkFHsa5i6whdwacQkTEa-vvNezHlxFMEQFKZkmm5ffQ/exec';
-var APP_VERSION = '20261210j';
+var APP_VERSION = '20261210k';
 var currentUser = null;
 var currentBagian = null;
 var pinBuffer = '';
@@ -1579,6 +1579,7 @@ menus.push({id:'s-slip-gaji', icon:'receipt', bg:'#e0f2fe', label:'Slip Gaji', s
  applyDesktopNavigation();
  loadDesktopReports(true);
  if (typeof cekChecklistTertunda === 'function') setTimeout(cekChecklistTertunda, 1200);
+ setTimeout(function () { if (typeof terapkanBadgePersetujuan === 'function') terapkanBadgePersetujuan(); }, 900);
  applyLanguageText();
  setTimeout(prefetchCommonData, 450);
 
@@ -1717,9 +1718,10 @@ function setMenuBadgeJumlah(screenId, jumlah) {
   if (jumlah > 0) {
    var nb = document.createElement('span');
    nb.className = 'menu-badge';
-   nb.style.cssText = 'margin-left:auto;background:#dc2626;color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 5px';
+   nb.style.cssText = 'margin-left:6px;background:#dc2626;color:#fff;border-radius:10px;min-width:18px;height:18px;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 5px';
    nb.textContent = jumlah > 99 ? '99+' : jumlah;
-   item.appendChild(nb);
+   var teks = item.querySelector('.pc-nav-text') || item;
+   teks.appendChild(nb);
   }
  });
  document.querySelectorAll('.menu-card').forEach(function (card) {
