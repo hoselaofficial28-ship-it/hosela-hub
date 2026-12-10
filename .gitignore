@@ -27,3 +27,7 @@ debug.html
 # Folder kerja sementara (skrip uji, tangkapan layar, token sesi uji) — jangan masuk repo.
 Temp/
 supabase-clone/supabase/.temp/
+
+# Temp CLI Supabase (berisi referensi project, bukan kode).
+supabase/.temp/
+
