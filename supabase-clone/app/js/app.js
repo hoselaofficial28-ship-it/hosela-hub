@@ -2011,7 +2011,7 @@ function renderAbsensiDetailHtml(res, bulanKey, scopeId) {
  // Daftar denda digabung per teks yang sama supaya alasan/potongan tidak dobel.
  var dendaItems = [];
  var _dendaTeks = Object.create(null);
- var _dendaGanda = 0;
+ var _dendaUnik = 0;
  function kunciItem(d) {
   return String(((d && (d.tanggal || d.tgl)) || "") + "|" + ((d && (d.jam || d.waktu)) || "") + "|" + ((d && d.keterangan) || "") + "|" + ((d && d.nilai) || ""));
  }
@@ -2019,8 +2019,9 @@ function renderAbsensiDetailHtml(res, bulanKey, scopeId) {
  function tambahDenda(teks, nominal, kunciData) {
   var kunci = String(kunciData || teks || "").trim();
   if (!kunci) return;
-  if (_dendaTeks[kunci]) { _dendaGanda += Number(nominal) || 0; return; }
-  _dendaTeks[kunci] = 1;
+  if (_dendaTeks[kunci]) return;
+   _dendaTeks[kunci] = 1;
+   _dendaUnik += Number(nominal) || 0;
   dendaItems.push(teks);
  }
  mingguList.forEach(function(w){ if (w.detail && w.detail.telat) w.detail.telat.forEach(function(d){ tambahDenda(detailLine(d, true), d.nilai, kunciItem(d)); }); });
@@ -2031,7 +2032,7 @@ function renderAbsensiDetailHtml(res, bulanKey, scopeId) {
   b.detailDendaManual.forEach(function(d){ tambahDenda(formatTglJam(d.tanggal, d.jam)+detailLine(d, true), d.nilai, kunciItem(d)); });
  }
  if (b.detailPotonganIzin) b.detailPotonganIzin.forEach(function(d){ tambahDenda(formatTglJam(d.tanggal,d.jam)+detailLine(d,true), d.nilai, kunciItem(d)); });
- var totalDendaTampil = Math.max(0, (Number(b.totalDenda) || 0) - _dendaGanda);
+   var totalDendaTampil = Math.max(0, _dendaUnik);
  if (totalDendaTampil > 0) html += dropdown("Estimasi Denda & Potongan Izin", "#fee2e2", "#991b1b", dendaItems, totalDendaTampil);
 
  var rewardItems = [];

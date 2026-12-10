@@ -46,24 +46,24 @@
 
   // Baris kehadiran bisa tercatat ganda di database (rekap + review Owner).
 // Rapikan daftar denda/potongan supaya tidak tampil dan tidak dijumlah dua kali.
-function rapikanDendaRekap(b) {
-  if (!b || typeof b !== 'object') return b;
-  var seen = Object.create(null);
-  var hapus = 0;
-  ['detailPotonganIzin', 'detailTelat', 'detailDendaSP', 'detailDendaManual', 'detailPotonganAbsen'].forEach(function (k) {
-    if (!Array.isArray(b[k])) return;
-    var baru = [];
-    b[k].forEach(function (d) {
-      var kunci = k + '|' + (d.tanggal || '') + '|' + (d.jam || d.waktu || '') + '|' + (d.keterangan || '');
-      if (seen[kunci]) { hapus += Number(d.nilai) || 0; return; }
-      seen[kunci] = 1;
-      baru.push(d);
+  // Buang baris kembar DI DALAM array yang sama. Antar-array tidak dikurangi
+  // karena isinya bisa sama (detailTelat vs mingguList.detail.telat).
+  function rapikanDendaRekap(b) {
+    if (!b || typeof b !== 'object') return b;
+    ['detailPotonganIzin', 'detailTelat', 'detailDendaSP', 'detailDendaManual', 'detailPotonganAbsen'].forEach(function (k) {
+      if (!Array.isArray(b[k])) return;
+      var seen = Object.create(null);
+      var baru = [];
+      b[k].forEach(function (d) {
+        var kunci = (d.tanggal || '') + '|' + (d.jam || d.waktu || '') + '|' + (d.keterangan || '') + '|' + (d.nilai || '');
+        if (seen[kunci]) return;
+        seen[kunci] = 1;
+        baru.push(d);
+      });
+      b[k] = baru;
     });
-    b[k] = baru;
-  });
-  if (hapus > 0) b.totalDenda = Math.max(0, (Number(b.totalDenda) || 0) - hapus);
-  return b;
-}
+    return b;
+  }
 
   var handlers = {
     validateLogin: async function (args) {
