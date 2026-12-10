@@ -51,7 +51,7 @@ assert.match(mod.photoStorageErrorText({ message: 'Bucket not found' }), /Bucket
 assert.match(mod.photoStorageErrorText({ message: 'Payload too large 413' }), /180 KB/);
 
 // Memakai klien Supabase yang sudah ada; tidak menambah Firebase SDK/library.
-assert.match(html, /<script src="js\/photo-storage\.js\?v=20261015e"><\/script>/);
+assert.match(html, /<script src="js\/photo-storage\.js\?v=[0-9a-zA-Z]+"><\/script>/);
 assert.doesNotMatch(html, /firebasejs|firebase-app|firebase-storage/i);
 assert.match(storageSrc, /window\.sb\.storage\.from\(PHOTO_STORAGE_BUCKET\)\.upload/);
 assert.match(storageSrc, /createSignedUrl\(safePath, 120\)/);

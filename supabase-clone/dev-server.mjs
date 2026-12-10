@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Static server khusus untuk supabase-clone/app (mode demo, data mock).
+// Static server khusus untuk supabase-clone/app.
+// Halaman tetap memakai project Supabase yang diatur di js/supabase-client.js.
 // Pola disalin dari scripts/dev-server.mjs milik app aktif, port sengaja
 // dibedakan (8787) supaya tidak bertabrakan kalau app aktif juga dijalankan.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'app');
+const previewFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'dev-preview', 'checklist.html');
 const port = Number(process.env.PORT || 8787);
 const host = '127.0.0.1';
 
@@ -25,9 +27,10 @@ const types = {
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', `http://${host}:${port}`);
   const requestPath = url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname);
-  const filePath = path.resolve(root, `.${requestPath}`);
+  const previewRequest = requestPath === '/__preview/checklist';
+  const filePath = previewRequest ? previewFile : path.resolve(root, `.${requestPath}`);
 
-  if (!filePath.startsWith(root)) {
+  if (!previewRequest && filePath !== root && !filePath.startsWith(root + path.sep)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
@@ -49,5 +52,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(port, host, () => {
-  console.log(`Hosela Hub SUPABASE CLONE (mode demo): http://${host}:${port}`);
+  console.log(`Hosela Hub frontend lokal (backend Supabase): http://${host}:${port}`);
 });
