@@ -11,6 +11,8 @@ var _workChecklistPreferredRole = null;
 var _workChecklistSelectedTasks = new Set();
 var _workChecklistBulkDeleting = false;
 var _workChecklistBulkStatus = '';
+var _workChecklistOwnerView = 'tasks';
+var _workChecklistJabatanChoices = [];
 
 function workChecklistEscape(value) {
   return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
@@ -47,8 +49,23 @@ function loadWorkChecklist() {
   if (!ownerSection || !selfSection) return;
   ownerSection.style.display = owner ? 'block' : 'none';
   selfSection.style.display = owner ? 'none' : 'block';
-  if (owner) workChecklistLoadOwner();
+  if (owner) {
+    workChecklistShowOwnerView(_workChecklistOwnerView, true);
+    workChecklistLoadOwner();
+  }
   else workChecklistLoadSelf();
+}
+
+function workChecklistShowOwnerView(view, skipLoad) {
+  if (['tasks', 'monitor', 'roles'].indexOf(view) === -1) view = 'tasks';
+  _workChecklistOwnerView = view;
+  ['tasks', 'monitor', 'roles'].forEach(function (name) {
+    var panel = document.getElementById('work-owner-view-' + name);
+    var tab = document.getElementById('work-owner-tab-' + name);
+    if (panel) panel.hidden = name !== view;
+    if (tab) tab.setAttribute('aria-selected', name === view ? 'true' : 'false');
+  });
+  if (view === 'monitor' && !skipLoad && document.getElementById('work-report-from').value) workChecklistLoadReport();
 }
 
 function workChecklistLoadSelf() {
@@ -98,8 +115,7 @@ function workChecklistLoadOwner() {
       from.value = [start.getFullYear(), String(start.getMonth() + 1).padStart(2, '0'), String(start.getDate()).padStart(2, '0')].join('-');
     }
     if (to && !to.value) to.value = workChecklistDateToday();
-    var monitor = document.getElementById('work-owner-monitor');
-    if (monitor && monitor.open) workChecklistLoadReport();
+    if (_workChecklistOwnerView === 'monitor') workChecklistLoadReport();
   }, function () { if (list) list.textContent = 'Koneksi gagal. Coba buka ulang halaman.'; });
 }
 
@@ -160,7 +176,35 @@ function workChecklistRenderJabatanOptions(preferred) {
     return '<option value="' + workChecklistEscape(name) + '">' + workChecklistEscape(name) + '</option>';
   }).join('');
   select.value = jabatan.find(function (x) { return workChecklistSame(x, preferred); }) || jabatan[0] || '';
+  _workChecklistJabatanChoices = jabatan;
+  workChecklistRenderJabatanChoices();
   document.getElementById('work-owner-add').disabled = !select.value;
+}
+
+function workChecklistRenderJabatanChoices() {
+  var el = document.getElementById('work-owner-jabatan-choices');
+  if (!el) return;
+  var bagian = document.getElementById('work-owner-bagian').value;
+  var selected = document.getElementById('work-owner-jabatan').value;
+  if (!_workChecklistJabatanChoices.length) {
+    el.innerHTML = '<div class="work-owner-empty">Belum ada jabatan di bagian ini. <button type="button" onclick="workChecklistShowOwnerView(\'roles\')">Tambah jabatan</button></div>';
+    return;
+  }
+  el.innerHTML = _workChecklistJabatanChoices.map(function (name, index) {
+    var count = (_workChecklistOwnerData.tasks || []).filter(function (task) {
+      return task.active && workChecklistAppliesToRole(task, bagian, name);
+    }).length;
+    return '<button type="button" class="work-role-choice" aria-pressed="' + (workChecklistSame(name, selected) ? 'true' : 'false') +
+      '" onclick="workChecklistChooseJabatan(' + index + ')"><strong>' + workChecklistEscape(name) +
+      '</strong><small>' + count + ' pekerjaan</small></button>';
+  }).join('');
+}
+
+function workChecklistChooseJabatan(index) {
+  var name = _workChecklistJabatanChoices[index];
+  if (!name) return;
+  document.getElementById('work-owner-jabatan').value = name;
+  workChecklistOwnerJabatanChanged();
 }
 
 function workChecklistOwnerBagianChanged() {
@@ -175,6 +219,7 @@ function workChecklistOwnerJabatanChanged() {
   _workChecklistSelectedTasks.clear();
   _workChecklistBulkStatus = '';
   workChecklistCancelForm();
+  workChecklistRenderJabatanChoices();
   workChecklistRenderOwnerTasks();
 }
 
@@ -586,17 +631,26 @@ function workChecklistRenderCoverage() {
   if (!el) return;
   var rows = _workChecklistOwnerData.todayCoverage || [];
   if (!rows.length) { el.textContent = 'Belum ada karyawan aktif.'; return; }
-  var pending = rows.filter(function (r) { return Number(r.due) > Number(r.answered); }).length;
-  el.innerHTML = '<div class="work-report-summary">' + workChecklistEscape(_workChecklistOwnerData.today || '') +
-    ' · ' + rows.length + ' karyawan · ' + pending + ' belum lengkap</div>' + rows.map(function (r) {
-      var due = Number(r.due) || 0;
-      var answered = Number(r.answered) || 0;
-      var status = r.pulang ? (answered >= due ? 'Sudah absen Pulang' : 'Absen Pulang, jawaban perlu dicek') :
-        (due ? 'Belum absen Pulang' : 'Belum ada tugas jatuh waktu');
-      return '<article class="work-report-row"><b>' + workChecklistEscape(r.nama) + '</b>' +
-        '<small>' + workChecklistEscape(r.bagian + ' / ' + r.jabatan) + '</small>' +
-        '<div>' + answered + ' dari ' + due + ' tugas terjadwal terjawab · ' + workChecklistEscape(status) + '</div></article>';
-    }).join('');
+  var states = rows.map(function (r) {
+    var due = Number(r.due) || 0;
+    var answered = Number(r.answered) || 0;
+    var kind = !due ? 'none' : r.pulang ? (answered >= due ? 'done' : 'action') : 'waiting';
+    return { row: r, due: due, answered: answered, kind: kind };
+  });
+  var counts = { action: 0, waiting: 0, done: 0, none: 0 };
+  states.forEach(function (s) { counts[s.kind]++; });
+  var order = { action: 0, waiting: 1, done: 2, none: 3 };
+  states.sort(function (a, b) { return order[a.kind] - order[b.kind] || String(a.row.nama).localeCompare(String(b.row.nama), 'id'); });
+  var labels = { action: 'Perlu diisi', waiting: 'Belum pulang', done: 'Selesai', none: 'Tanpa tugas' };
+  el.innerHTML = '<div class="work-coverage-date">' + workChecklistEscape(_workChecklistOwnerData.today || 'Hari ini') + '</div>' +
+    '<div class="work-coverage-totals"><div><b>' + counts.action + '</b><span>Perlu diisi</span></div><div><b>' + counts.waiting +
+    '</b><span>Belum pulang</span></div><div><b>' + counts.done + '</b><span>Selesai</span></div></div>' +
+    '<div class="work-coverage-rows">' + states.map(function (s) {
+      var r = s.row;
+      return '<article class="work-coverage-row"><div><b>' + workChecklistEscape(r.nama) + '</b><small>' +
+        workChecklistEscape(r.bagian + ' / ' + r.jabatan) + '</small><span>' + s.answered + ' dari ' + s.due +
+        ' pekerjaan dijawab</span></div><strong class="work-coverage-state is-' + s.kind + '">' + labels[s.kind] + '</strong></article>';
+    }).join('') + '</div>';
 }
 
 function workChecklistAddRole() {
@@ -631,6 +685,7 @@ function workChecklistLoadReport() {
   var to = document.getElementById('work-report-to').value;
   var el = document.getElementById('work-report-list');
   if (!from || !to) { el.textContent = 'Pilih rentang tanggal.'; return; }
+  if (to < from) { el.textContent = 'Tanggal akhir harus sama atau setelah tanggal awal.'; return; }
   el.textContent = 'Memuat laporan...';
   gasCall('getOwnerWorkChecklistReport', [from, to], function (result) {
     if (!result || !result.success) { el.textContent = (result && result.msg) || 'Gagal memuat laporan'; return; }
@@ -646,13 +701,30 @@ function workChecklistRenderReport() {
       return !query || [r.name,r.bagian,r.jabatan,r.title].join(' ').toLowerCase().indexOf(query) !== -1;
     });
     if (!rows.length) { el.textContent = 'Belum ada jawaban yang cocok pada rentang ini.'; return; }
-    var totals = { SELESAI: 0, TIDAK_TERJADI: 0, KENDALA: 0 };
-    rows.forEach(function (r) { if (totals[r.answer] != null) totals[r.answer]++; });
-    el.innerHTML = '<div class="work-report-summary">' + rows.length + ' jawaban · ' + totals.SELESAI + ' selesai · ' + totals.TIDAK_TERJADI + ' tidak terjadi · ' + totals.KENDALA + ' kendala</div>' +
-      rows.map(function (r) {
-        return '<article class="work-report-row"><b>' + workChecklistEscape(r.name) + '</b><small>' + workChecklistEscape(r.date + ' · ' + r.bagian + ' / ' + r.jabatan) + '</small>' +
-          '<div>' + workChecklistEscape(r.title) + ' <strong class="work-answer work-answer-' + workChecklistEscape(r.answer) + '">' + workChecklistEscape(r.answer.replace('_', ' ')) + '</strong></div>' +
-          (r.note ? '<p>' + workChecklistEscape(r.note) + '</p>' : '') + '</article>';
+    var groups = [], byKey = Object.create(null);
+    rows.forEach(function (r) {
+      var key = r.attendanceEventId || [r.date, r.name, r.bagian, r.jabatan].join('|');
+      if (!byKey[key]) {
+        byKey[key] = { date: r.date, name: r.name, bagian: r.bagian, jabatan: r.jabatan,
+          answers: [], totals: { SELESAI: 0, TIDAK_TERJADI: 0, KENDALA: 0 } };
+        groups.push(byKey[key]);
+      }
+      byKey[key].answers.push(r);
+      if (byKey[key].totals[r.answer] != null) byKey[key].totals[r.answer]++;
+    });
+    el.innerHTML = '<div class="work-report-summary">' + groups.length + ' catatan karyawan · ' + rows.length + ' jawaban</div>' +
+      groups.map(function (group) {
+        var totals = group.totals;
+        return '<article class="work-answer-group"><div class="work-answer-group-head"><div><b>' + workChecklistEscape(group.name) +
+          '</b><small>' + workChecklistEscape(group.date + ' · ' + group.bagian + ' / ' + group.jabatan) + '</small></div>' +
+          '<div class="work-answer-counts"><span>' + totals.SELESAI + ' selesai</span><span>' + totals.TIDAK_TERJADI +
+          ' tidak terjadi</span><span class="' + (totals.KENDALA ? 'has-issue' : '') + '">' + totals.KENDALA + ' belum selesai</span></div></div>' +
+          group.answers.map(function (r) {
+            var label = r.answer === 'KENDALA' ? 'Belum selesai' : r.answer === 'TIDAK_TERJADI' ? 'Tidak terjadi' : 'Selesai';
+            return '<div class="work-answer-item"><span>' + workChecklistEscape(r.title) + '</span><strong class="work-answer work-answer-' +
+              workChecklistEscape(r.answer) + '">' + label + '</strong>' +
+              (r.note ? '<p>' + workChecklistEscape(r.note) + '</p>' : '') + '</div>';
+          }).join('') + '</article>';
       }).join('');
 }
 

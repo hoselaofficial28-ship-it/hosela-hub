@@ -932,6 +932,23 @@
 
     // Badge jumlah pengajuan izin yang masih menunggu (Owner/Finance melihat semua,
     // karyawan otomatis hanya miliknya karena RLS).
+    // Semua yang menunggu keputusan Owner: lembur, izin kedatangan, izin/sakit.
+    getPersetujuanPendingCount: async function () {
+      var hasil = { overtime: 0, lateLeave: 0, izin: 0, total: 0 };
+      try {
+        var ov = await window.sb.rpc('get_pending_overtime_requests', { p_bulan: 'ALL' });
+        if (!ov.error && Array.isArray(ov.data)) hasil.overtime = ov.data.length;
+      } catch (e) {}
+      try {
+        var ll = await window.sb.rpc('get_pending_late_leave_requests', { p_bulan: 'ALL' });
+        if (!ll.error && Array.isArray(ll.data)) hasil.lateLeave = ll.data.length;
+      } catch (e) {}
+      var iz = await window.sb.from('leave_requests').select('id', { count: 'exact', head: true }).eq('status', 'MENUNGGU');
+      if (!iz.error) hasil.izin = iz.count || 0;
+      hasil.total = hasil.overtime + hasil.lateLeave + hasil.izin;
+      return hasil;
+    },
+
     getIzinPendingCount: async function () {
       var r = await window.sb.from('leave_requests').select('id', { count: 'exact', head: true }).eq('status', 'MENUNGGU');
       if (r.error) return { count: 0 };

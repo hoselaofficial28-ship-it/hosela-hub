@@ -4597,6 +4597,44 @@ body:not(.phone-mode) .shift-apply-card{top:8px}
 /* Checklist kerja: satu tampilan ringan untuk HP dan Owner di PC. */
 .work-checklist-page{display:flex;flex-direction:column;gap:14px}
 .work-checklist-page>.card,.work-checklist-page #work-checklist-owner>.card{margin:0 0 12px}
+.work-owner-intro{padding:2px 2px 10px}
+.work-owner-intro h2{margin:0 0 4px;color:#17243a;font-size:17px}
+.work-owner-intro p{margin:0;color:#64748b;font-size:12px;line-height:1.45}
+.work-owner-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:5px;margin-bottom:14px;border:1px solid #dbe5f1;border-radius:12px;background:#f1f5fb}
+.work-owner-tabs button{min-height:44px;border:0;border-radius:9px;background:transparent;color:#475569;font-size:13px;font-weight:700;cursor:pointer}
+.work-owner-tabs button[aria-selected="true"]{background:#2563eb;color:#fff;box-shadow:0 2px 7px rgba(37,99,235,.2)}
+.work-owner-tabs button:focus-visible,.work-role-choice:focus-visible{outline:2px solid #1557d8;outline-offset:2px}
+#work-owner-view-tasks[hidden],#work-owner-view-monitor[hidden],#work-owner-view-roles[hidden]{display:none!important}
+.work-owner-panel-card{margin:0 0 12px!important}
+.work-owner-step-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding-top:15px;border-top:1px solid #e2e8f0;color:#17243a}
+.work-owner-step-head b{font-size:13px}.work-owner-step-head span{color:#64748b;font-size:11px;line-height:1.4}
+.work-role-choices{display:flex;flex-wrap:wrap;gap:7px;min-height:42px}
+.work-role-choice{display:flex;align-items:center;gap:7px;min-height:42px;padding:7px 11px;border:1px solid #dbe5f1;border-radius:9px;background:#fff;color:#334155;text-align:left;cursor:pointer}
+.work-role-choice strong{font-size:12px}.work-role-choice small{font-size:10px;color:#64748b}
+.work-role-choice[aria-pressed="true"]{border-color:#2563eb;background:#eff6ff;color:#1557d8}
+.work-role-choice[aria-pressed="true"] small{color:#1557d8}
+.work-owner-refresh{margin-top:12px;min-height:42px}
+.work-coverage-date{color:#64748b;font-size:11px;font-weight:700}
+.work-coverage-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.work-coverage-totals>div{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 5px;border-radius:9px;background:#f1f5fb;text-align:center}
+.work-coverage-totals b{font-size:20px;color:#17243a}.work-coverage-totals span{font-size:10px;color:#475569}
+.work-coverage-rows{display:flex;flex-direction:column;margin-top:3px}
+.work-coverage-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid #e2e8f0}
+.work-coverage-row>div{min-width:0}.work-coverage-row b,.work-coverage-row small,.work-coverage-row span{display:block}
+.work-coverage-row b{font-size:12px;color:#17243a}.work-coverage-row small,.work-coverage-row span{margin-top:2px;font-size:10px;color:#64748b}
+.work-coverage-state{flex:0 0 auto;padding:5px 7px;border-radius:7px;background:#f1f5f9;color:#475569;font-size:10px}
+.work-coverage-state.is-action{background:#fee2e2;color:#991b1b}.work-coverage-state.is-waiting{background:#fef3c7;color:#92400e}.work-coverage-state.is-done{background:#dcfce7;color:#166534}
+.work-report-filters{display:grid;grid-template-columns:1fr 1fr auto;gap:9px;align-items:end;margin:12px 0}
+.work-report-filters .form-group{margin:0}.work-report-filters .btn{width:auto}
+.work-role-form{display:grid;grid-template-columns:1fr 1fr auto;gap:9px;align-items:end;margin-top:12px}
+.work-role-form .form-group{margin:0}.work-role-form .btn{width:auto;min-height:42px}
+.work-answer-group{border:1px solid #dbe5f1;border-radius:10px;background:#fff;overflow:hidden}
+.work-answer-group-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:11px 12px;background:#f7faff}
+.work-answer-group-head b,.work-answer-group-head small{display:block}.work-answer-group-head b{font-size:13px;color:#17243a}.work-answer-group-head small{margin-top:3px;color:#64748b;font-size:10px}
+.work-answer-counts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;font-size:10px;color:#475569}
+.work-answer-counts span{padding:4px 6px;border-radius:6px;background:#e8eef7}.work-answer-counts .has-issue{background:#fee2e2;color:#991b1b}
+.work-answer-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;padding:9px 12px;border-top:1px solid #e2e8f0;font-size:11px;color:#334155}
+.work-answer-item>span{overflow-wrap:anywhere}.work-answer-item .work-answer{margin:0;white-space:nowrap}.work-answer-item p{grid-column:1/-1;margin:0;color:#92400e;white-space:pre-wrap}
 .work-owner-picker{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0 18px}
 .work-owner-picker .form-group{margin:0}
 .work-owner-list-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 0 9px;border-top:1px solid #e2e8f0}
@@ -4680,6 +4718,12 @@ body:not(.phone-mode) .shift-apply-card{top:8px}
 #work-checkout-progress{padding:9px 0}
 #work-checkout-submit{width:100%;min-height:48px;flex:0 0 auto}
 @media(max-width:600px){
+ .work-owner-intro h2{font-size:15px}
+ .work-owner-tabs button{font-size:11px}
+ .work-role-choice{width:100%;justify-content:space-between}
+ .work-report-filters,.work-role-form{grid-template-columns:1fr 1fr}
+ .work-report-filters .btn,.work-role-form .btn{grid-column:1/-1;width:100%}
+ .work-answer-group-head{flex-direction:column}.work-answer-counts{justify-content:flex-start}
  .work-target-row{grid-template-columns:1fr;gap:7px}
  .work-owner-picker{grid-template-columns:1fr;gap:8px}
  .work-owner-list-head{flex-direction:column;align-items:stretch}
@@ -4692,3 +4736,47 @@ body:not(.phone-mode) .shift-apply-card{top:8px}
  .work-checkout-head .btn{font-size:11px;min-height:34px;padding:6px 9px}
  .work-answer-options{gap:5px}.work-answer-options label{padding:6px}
 }
+
+/* Review lembur: satu kartu per karyawan, keputusan tetap per tanggal. */
+.review-telat-filters{display:grid;grid-template-columns:1fr;gap:10px;max-width:1280px;margin-bottom:14px}
+.review-telat-filters .form-group{min-width:0;margin:0}
+.review-telat-filters .form-label{display:block;margin-bottom:5px}
+.overtime-review-panel{max-width:1280px;margin-bottom:14px}
+.overtime-review-panel .field-help{margin:0 0 12px;line-height:1.5}
+.overtime-review-summary{margin:0 0 10px;color:#475467;font-size:12px;line-height:1.5}
+.overtime-employee-card{border:1px solid #dbe5f1;border-radius:12px;background:#fff;margin-bottom:10px;overflow:hidden}
+.overtime-employee-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;background:#f5f8ff}
+.overtime-employee-head h3{font-size:15px;line-height:1.25;color:#17243a;margin:0}
+.overtime-employee-head p{font-size:12px;line-height:1.4;color:#475467;margin:3px 0 0}
+.overtime-employee-head span{font-size:12px;font-weight:800;color:#1557d8;text-align:right}
+.overtime-day-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"date reward" "detail detail" "actions actions";align-items:center;gap:6px 10px;padding:10px 14px;border-top:1px solid #e6edf5}
+.overtime-day-date{grid-area:date;min-width:0}
+.overtime-day-date strong{display:block;font-size:13px;color:#17243a}
+.overtime-day-date small{display:block;font-size:11px;color:#667085;margin-top:2px}
+.overtime-day-detail{grid-area:detail;font-size:12px;color:#475467}
+.overtime-day-reward{grid-area:reward;white-space:nowrap;font-size:13px;color:#17243a;font-variant-numeric:tabular-nums}
+.overtime-day-actions{grid-area:actions;display:flex;gap:8px;margin-top:3px}
+.overtime-day-actions .btn{min-height:44px;min-width:84px;font-size:12px}
+.overtime-day-actions .btn:disabled{opacity:.55;cursor:wait}
+.overtime-day-locked{grid-area:actions;color:#b42318;font-size:12px;line-height:1.4}
+.overtime-employee-card[hidden],.overtime-day-row[hidden]{display:none!important}
+.review-telat-section-title{max-width:1280px;margin:18px 0 10px}
+.review-telat-section-title h2{font-size:15px;color:#17243a;margin:0}
+.review-telat-section-title p{font-size:12px;color:#667085;margin:4px 0 0}
+@media(min-width:700px){
+ .review-telat-filters{grid-template-columns:minmax(160px,1fr) minmax(180px,1fr) minmax(240px,1.5fr)}
+ .overtime-day-row{grid-template-columns:minmax(150px,1fr) minmax(180px,1.2fr) minmax(110px,.7fr) auto;grid-template-areas:"date detail reward actions"}
+ .overtime-day-actions{margin-top:0}
+}
+@media(max-width:480px){
+ .overtime-employee-head{align-items:flex-start}
+ .overtime-employee-head span{max-width:125px}
+ .overtime-day-actions .btn{flex:1}
+}
+
+/* Review lembur: accordion per karyawan */
+details.overtime-employee-card>summary.overtime-employee-head{cursor:pointer;list-style:none}
+details.overtime-employee-card>summary.overtime-employee-head::-webkit-details-marker{display:none}
+details.overtime-employee-card>summary.overtime-employee-head::after{content:'\203A';font-size:18px;color:#94a3b8;transform:rotate(90deg);transition:transform .15s;margin-left:auto}
+details.overtime-employee-card[open]>summary.overtime-employee-head::after{transform:rotate(-90deg)}
+.overtime-day-list{padding:0 14px 12px}

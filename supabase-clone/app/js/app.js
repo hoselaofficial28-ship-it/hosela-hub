@@ -1,5 +1,5 @@
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbw6q_5ZaIGrekeBwZ5TKh6X1GpWkFHsa5i6whdwacQkTEa-vvNezHlxFMEQFKZkmm5ffQ/exec';
-var APP_VERSION = '20261210h';
+var APP_VERSION = '20261210i';
 var currentUser = null;
 var currentBagian = null;
 var pinBuffer = '';
@@ -1665,7 +1665,9 @@ menus.push({id:'s-slip-gaji', icon:'receipt', bg:'#e0f2fe', label:'Slip Gaji', s
  });
  }
 
- // Profile card — hanya untuk staff biasa
+ terapkanBadgePersetujuan();
+
+// Profile card — hanya untuk staff biasa
  if (u.bagian !== 'Owner' && u.bagian !== 'Finance') {
  var p = d.profile || {};
  var bintang = p.bintang || 0;
@@ -1705,6 +1707,35 @@ menus.push({id:'s-slip-gaji', icon:'receipt', bg:'#e0f2fe', label:'Slip Gaji', s
  if (belumDibaca > 0) updateNotifBadge(belumDibaca);
  });
  }, function(){});
+}
+
+// Badge angka pada kartu menu (Home) untuk hal yang menunggu persetujuan.
+function setMenuBadgeJumlah(screenId, jumlah) {
+ document.querySelectorAll('.menu-card').forEach(function (card) {
+  var oc = card.getAttribute('onclick') || '';
+  if (oc.indexOf("goTo('" + screenId + "')") === -1) return;
+  var lama = card.querySelector('.menu-badge');
+  if (lama) lama.remove();
+  if (jumlah > 0) {
+   var badge = document.createElement('div');
+   badge.className = 'menu-badge';
+   badge.style.cssText = 'position:absolute;top:-4px;right:-4px;background:#dc2626;color:#fff;border-radius:50%;min-width:18px;height:18px;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px';
+   badge.textContent = jumlah > 99 ? '99+' : jumlah;
+   card.style.position = 'relative';
+   card.appendChild(badge);
+  }
+ });
+}
+
+// Hitung semua yang menunggu: lembur + izin kedatangan + izin/sakit.
+function terapkanBadgePersetujuan() {
+ if (!currentUser || (currentUser.bagian !== 'Owner' && currentUser.bagian !== 'Finance')) return;
+ gasCall('getPersetujuanPendingCount', [], function (r) {
+  if (!r) return;
+  setMenuBadgeJumlah('s-review-telat', (Number(r.overtime) || 0) + (Number(r.lateLeave) || 0));
+  setMenuBadgeJumlah('s-kelola-izin', Number(r.izin) || 0);
+  setMenuBadgeJumlah('s-payroll', 0);
+ }, function () {});
 }
 
 function updateAllMenuBadges(counts) {
@@ -4267,41 +4298,100 @@ function loadOvertimeRequests() {
 }
 
 function renderOvertimeRequests(rows) {
- var list = document.getElementById('overtime-list');
- if (!list) return;
- _overtimeRows = {};
- if (!rows.length) { list.innerHTML = '<div class="field-help">Tidak ada pengajuan lembur yang menunggu.</div>'; return; }
- list.innerHTML = rows.map(function(row) {
-  _overtimeRows[row.id] = row;
-  var id = htmlEscape(row.id);
-  return '<div class="leave-review-card" style="margin-bottom:8px">' +
-   '<div class="leave-review-heading"><div><h3>' + htmlEscape(row.nama || '-') + '</h3>' +
-   '<p>' + htmlEscape(row.tanggal || '-') + ' &middot; ' + htmlEscape(row.bagian || '') + '</p></div>' +
-   '<b>Rp ' + Math.round(Number(row.reward) || 0).toLocaleString('id-ID') + '</b></div>' +
-   '<p>Lembur ' + (Number(row.menitLembur) || 0) + ' menit' + (row.keterangan ? ' &middot; ' + htmlEscape(String(row.keterangan).replace(/lembur\s+[\d.,]+\s*jam/i, '').replace(/\s*,\s*$/,'').trim()) : '') + '</p>' +
-   (row.terkunci
-     ? '<p class="leave-review-help">Slip bulan ini sudah terbit. Batalkan penerbitannya untuk mengubah keputusan.</p>'
-     : '<div style="display:flex;gap:8px;margin-top:8px">' +
-       '<button type="button" class="btn btn-sm btn-primary" onclick="putuskanLembur(\'' + id + '\',true)">Setujui</button>' +
-       '<button type="button" class="btn btn-sm" style="background:#eef2f6;color:#344054" onclick="putuskanLembur(\'' + id + '\',false)">Tolak</button></div>') +
-   '</div>';
- }).join('');
+  var list = document.getElementById('overtime-list');
+  if (!list) return;
+  _overtimeRows = {};
+  if (!rows.length) { list.innerHTML = '<div class="field-help">Tidak ada pengajuan lembur yang menunggu.</div>'; return; }
+
+  var groups = [];
+  var byUser = {};
+  rows.forEach(function(row) {
+    _overtimeRows[row.id] = row;
+    var key = String(row.userId || (row.nama || '') + '|' + (row.bagian || ''));
+    if (!byUser[key]) { byUser[key] = { nama: row.nama || 'Karyawan', bagian: row.bagian || '', rows: [], reward: 0 }; groups.push(byUser[key]); }
+    byUser[key].rows.push(row);
+    byUser[key].reward += Number(row.reward) || 0;
+  });
+  groups.sort(function(a, b) { return a.nama.localeCompare(b.nama, 'id'); });
+
+  list.innerHTML = '<p class="overtime-review-summary">' + groups.length + ' karyawan &middot; ' + rows.length + ' hari menunggu keputusan. Ketuk nama untuk melihat tanggalnya.</p>' +
+    groups.map(function(group) {
+      group.rows.sort(function(a, b) { return String(a.tanggal).localeCompare(String(b.tanggal)); });
+      return '<details class="overtime-employee-card" data-search="' + htmlEscape((group.nama + ' ' + group.bagian).toLowerCase()) + '"' + (groups.length === 1 ? ' open' : '') + '>' +
+        '<summary class="overtime-employee-head"><div><h3>' + htmlEscape(group.nama) + '</h3>' +
+        '<p>' + htmlEscape(group.bagian) + ' &middot; ' + group.rows.length + ' tanggal menunggu</p></div>' +
+        '<span>Potensi Rp ' + Math.round(group.reward).toLocaleString('id-ID') + '</span></summary>' +
+        '<div class="overtime-day-list">' +
+        group.rows.map(function(row) {
+          var id = String(row.id || '').replace(/[^a-zA-Z0-9-]/g, '');
+          var date = String(row.tanggal || '');
+          var dateLabel = overtimeReviewDateLabel(date);
+          var pulang = String(row.keterangan || '').match(/pulang\s+(\d{1,2}:\d{2})/i);
+          var detail = (pulang ? 'Pulang ' + pulang[1].replace(':', '.') + ' &middot; ' : '') + (Number(row.menitLembur) || 0) + ' menit';
+          return '<div class="overtime-day-row" data-search="' + htmlEscape((group.nama + ' ' + group.bagian + ' ' + date + ' ' + dateLabel).toLowerCase()) + '">' +
+            '<div class="overtime-day-date"><strong>' + htmlEscape(dateLabel) + '</strong><small>' + htmlEscape(date) + '</small></div>' +
+            '<div class="overtime-day-detail">' + detail + '</div>' +
+            '<b class="overtime-day-reward">Rp ' + Math.round(Number(row.reward) || 0).toLocaleString('id-ID') + '</b>' +
+            (row.terkunci
+              ? '<span class="overtime-day-locked">Slip sudah terbit; batalkan penerbitan untuk memutuskan.</span>'
+              : '<div class="overtime-day-actions"><button type="button" class="btn btn-primary" aria-label="Setujui lembur ' + htmlEscape(group.nama) + ' tanggal ' + htmlEscape(dateLabel) + '" onclick="putuskanLembur(\'' + id + '\',true,this)">Setujui</button>' +
+                '<button type="button" class="btn btn-secondary" aria-label="Tolak lembur ' + htmlEscape(group.nama) + ' tanggal ' + htmlEscape(dateLabel) + '" onclick="putuskanLembur(\'' + id + '\',false,this)">Tolak</button></div>') +
+            '</div>';
+        }).join('') + '</div></details>';
+    }).join('');
+
+  filterOvertimeRequests();
 }
 
-function putuskanLembur(id, setuju) {
+function overtimeReviewDateLabel(value) {
+ var m = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+ if (!m) return value || '-';
+ return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function filterOvertimeRequests() {
+ var input = document.getElementById('izin-telat-search');
+ var q = input ? input.value.toLowerCase().trim() : '';
+ document.querySelectorAll('.overtime-employee-card').forEach(function(card) {
+  var nameMatch = (card.getAttribute('data-search') || '').indexOf(q) !== -1;
+  var visible = 0;
+  card.querySelectorAll('.overtime-day-row').forEach(function(day) {
+   var match = !q || nameMatch || (day.getAttribute('data-search') || '').indexOf(q) !== -1;
+   day.hidden = !match;
+   if (match) visible++;
+  });
+  card.hidden = visible === 0;
+ });
+}
+
+function putuskanLembur(id, setuju, button) {
  var row = _overtimeRows[id];
  var nama = row ? row.nama : 'karyawan';
  var pesan = setuju
   ? ('Setujui lembur ' + nama + ' tanggal ' + (row ? row.tanggal : '') + ' (Rp ' + Math.round(Number(row && row.reward) || 0).toLocaleString('id-ID') + ')?')
   : ('Tolak pengajuan lembur ' + nama + ' tanggal ' + (row ? row.tanggal : '') + '?');
  if (!confirm(pesan)) return;
+ var actions = button && button.closest('.overtime-day-actions');
+ var actionButtons = actions ? actions.querySelectorAll('button') : [];
+ actionButtons.forEach(function(item) { item.disabled = true; });
  gasCall('decideOvertimeRequest', [id, !!setuju], function(r) {
-  if (!r || r.success === false) { showToast((r && r.msg) || 'Gagal memutuskan lembur'); return; }
+  if (!r || r.success === false) {
+   actionButtons.forEach(function(item) { item.disabled = false; });
+   showToast((r && r.msg) || 'Gagal memutuskan lembur');
+   return;
+  }
   showToast(setuju ? 'Lembur disetujui' : 'Pengajuan lembur ditolak');
+  if (row && row.tanggal) clearAttendanceMatrixCache(row.userId, String(row.tanggal).slice(0, 7));
+  cacheClearAction('getAbsensiMatrix');
   cacheClearAction('getAbsensiMatrixUser');
   cacheClearAction('getAbsensiRekap');
+  cacheClearAction('getRekapBulananSemua');
+  cacheClearAction('getPayrollPreview');
   loadOvertimeRequests();
- }, function() { showToast('Koneksi gagal memutuskan lembur'); });
+ }, function() {
+  actionButtons.forEach(function(item) { item.disabled = false; });
+  showToast('Koneksi gagal memutuskan lembur');
+ });
 }
 
 function loadReviewTelat(force) {
@@ -4351,6 +4441,7 @@ function filterReviewTelatList() {
  list.appendChild(empty);
  }
  if (empty) empty.style.display = q && visible === 0 ? 'block' : 'none';
+ filterOvertimeRequests();
 }
 
 function fillReviewTelatMonthSelect() {
