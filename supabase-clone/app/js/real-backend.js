@@ -141,13 +141,20 @@
     // (js/photo-storage.js) -> metadata + tautan disimpan lewat
     // attachAbsensiPhoto di bawah.
     submitAbsensiCamera: async function (args) {
-      var tipe = args[2], lat = args[4], lng = args[5], accuracy = args[6];
-      var r = await window.sb.rpc('submit_absensi_camera_checked', {
-        p_tipe: tipe, p_lat: lat, p_lng: lng, p_akurasi: Math.round(accuracy || 0),
-        p_answers: args[8] || []
-      });
-      if (r.error) return { success: false, msg: workChecklistErrorMessage(r.error) };
-      return r.data;
+     var tipe = args[2], lat = args[4], lng = args[5], accuracy = args[6];
+     // Absen memakai jalur biasa; checklist diisi SETELAH absen pulang (tidak memblokir).
+     var r = await window.sb.rpc('submit_absensi_camera', {
+      p_tipe: tipe, p_lat: lat, p_lng: lng, p_akurasi: Math.round(accuracy || 0),
+     });
+     if (r.error) return { success: false, msg: workChecklistErrorMessage(r.error) };
+     return r.data;
+    },
+
+    // Simpan jawaban checklist setelah absen pulang (opsional, tidak memblokir).
+    saveWorkChecklistAnswers: async function (args) {
+     var r = await window.sb.rpc('save_my_work_checklist_answers', { p_answers: args[0] || [] });
+     if (r.error) return { success: false, msg: workChecklistErrorMessage(r.error) };
+     return r.data;
     },
 
     // Pengiriman dilakukan server-side supaya token bot tidak pernah masuk

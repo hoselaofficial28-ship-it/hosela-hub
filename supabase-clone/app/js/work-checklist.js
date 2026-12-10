@@ -4,6 +4,7 @@ var _workChecklistOwnerData = { tasks: [], people: [], roles: [] };
 var _workChecklistTargets = [];
 var _workCheckoutTasks = [];
 var _workCheckoutAnswers = [];
+var _workChecklistAfterMode = false;
 var _workChecklistReportRows = [];
 var _workChecklistRefreshTimer = null;
 var _workChecklistPreferredRole = null;
@@ -686,6 +687,7 @@ function workChecklistCloseCheckout() {
   var modal = document.getElementById('work-checkout-modal');
   if (modal) modal.hidden = true;
   var btn = document.getElementById('work-checkout-submit');
+  _workChecklistAfterMode = false;
   if (btn) { btn.disabled = false; btn.textContent = 'Kirim Checklist & Absen Pulang'; }
 }
 
@@ -706,7 +708,7 @@ function workChecklistUpdateProgress() {
   var data = workChecklistCollectAnswers();
   var total = _workCheckoutTasks.length;
   document.getElementById('work-checkout-progress').textContent = (total - data.incomplete) + ' dari ' + total + ' tugas sudah dijawab' +
-    (data.incomplete ? '. Isi alasan minimal 3 karakter untuk tugas yang tidak selesai.' : '. Siap kirim absensi Pulang.');
+    (data.incomplete ? '. Isi alasan minimal 3 karakter untuk tugas yang tidak selesai.' : (_workChecklistAfterMode ? '. Siap disimpan.' : '. Siap kirim absensi Pulang.'));
   document.getElementById('work-checkout-submit').disabled = data.incomplete > 0;
 }
 
@@ -716,8 +718,59 @@ function workChecklistSubmitCheckout() {
   _workCheckoutAnswers = data.answers;
   var btn = document.getElementById('work-checkout-submit');
   btn.disabled = true;
+
+  if (_workChecklistAfterMode) {
+    btn.textContent = 'Menyimpan checklist...';
+    gasCall('saveWorkChecklistAnswers', [data.answers], function (res) {
+      btn.disabled = false;
+      btn.textContent = 'Simpan Checklist';
+      if (!res || res.success === false) { showToast((res && res.msg) || 'Checklist gagal disimpan'); return; }
+      workChecklistCloseCheckout();
+      showToast('Checklist tersimpan. Terima kasih!');
+    }, function () {
+      btn.disabled = false;
+      btn.textContent = 'Simpan Checklist';
+      showToast('Koneksi gagal menyimpan checklist');
+    });
+    return;
+  }
+
   btn.textContent = 'Mengirim absensi...';
   submitAttendanceCamera();
+}
+
+// Checklist SETELAH absen pulang (pengingat, tidak memblokir absensi).
+function workChecklistOpenAfterCheckout() {
+  var modal = document.getElementById('work-checkout-modal');
+  var el = document.getElementById('work-checkout-list');
+  if (!modal || !el) return;
+  _workChecklistAfterMode = true;
+  _workCheckoutAnswers = [];
+  _workCheckoutTasks = [];
+  modal.hidden = false;
+  el.textContent = 'Memuat checklist hari ini...';
+  var btn = document.getElementById('work-checkout-submit');
+  var judul = document.querySelector('#work-checkout-modal h2');
+  var sub = document.querySelector('#work-checkout-modal p');
+  if (judul) judul.textContent = 'Checklist pekerjaan hari ini';
+  if (sub) sub.textContent = 'Absen pulang sudah tercatat. Isi checklist ini sebagai pengingat pekerjaan hari ini (boleh ditutup).';
+  if (btn) { btn.disabled = true; btn.textContent = 'Simpan Checklist'; }
+
+  gasCall('getMyWorkChecklist', [], function (result) {
+    if (!result || !result.success) { el.textContent = (result && result.msg) || 'Checklist gagal dimuat.'; return; }
+    _workCheckoutTasks = result.tasks || [];
+    if (!_workCheckoutTasks.length) { modal.hidden = true; return; }
+    el.innerHTML = _workCheckoutTasks.map(function (task, i) {
+      var name = 'work-after-' + i;
+      return '<article class="work-task-card work-answer-card" data-task-id="' + workChecklistEscape(task.id) + '"><div class="work-task-top"><b>' + workChecklistEscape(task.title) + '</b></div>' +
+        (task.instructions ? '<p>' + workChecklistEscape(task.instructions) + '</p>' : '') +
+        '<div class="work-answer-options"><label><input type="radio" name="' + name + '" value="SELESAI" onchange="workChecklistUpdateProgress()"> Selesai</label>' +
+        (task.allowNotApplicable ? '<label><input type="radio" name="' + name + '" value="TIDAK_TERJADI" onchange="workChecklistUpdateProgress()"> Tidak terjadi</label>' : '') +
+        '<label><input type="radio" name="' + name + '" value="KENDALA" onchange="workChecklistUpdateProgress()"> Ada kendala</label></div>' +
+        '<textarea class="form-input work-answer-note" maxlength="500" rows="2" placeholder="Alasan jika tidak selesai" oninput="workChecklistUpdateProgress()"></textarea></article>';
+    }).join('');
+    workChecklistUpdateProgress();
+  }, function () { el.textContent = 'Koneksi gagal. Tutup dan coba lagi.'; });
 }
 
 function workChecklistAfterAttendance(result) {

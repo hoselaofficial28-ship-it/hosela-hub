@@ -1,5 +1,5 @@
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbw6q_5ZaIGrekeBwZ5TKh6X1GpWkFHsa5i6whdwacQkTEa-vvNezHlxFMEQFKZkmm5ffQ/exec';
-var APP_VERSION = '20261210b';
+var APP_VERSION = '20261210c';
 var currentUser = null;
 var currentBagian = null;
 var pinBuffer = '';
@@ -5172,11 +5172,7 @@ function kirimAbsenDariKamera(tipe) {
  tampilkanKartuAbsen(tipe === 'PULANG' ? 'Pulang' : 'Masuk');
  if (!_attendancePhotoData) { showToast('Foto belum siap'); return; }
  if (!_attendanceLocation) { showToast('Membaca lokasi, tunggu sebentar…'); getAttendanceLocation(); return; }
- if (tipe === 'PULANG') {
-  if (typeof workChecklistOpenCheckout === 'function') workChecklistOpenCheckout();
-  else showToast('Checklist belum siap. Muat ulang aplikasi.');
-  return;
- }
+ // Absen pulang dikirim lebih dulu; checklist muncul SETELAH diterima (pengingat).
  submitAttendanceCamera();
 }
 
@@ -5349,6 +5345,9 @@ function submitAttendanceCamera() {
  }
  function finishAttendanceSubmit(res) {
  if (typeof workChecklistAfterAttendance === 'function' && tipe === 'PULANG') workChecklistAfterAttendance(res);
+ if (res && res.success && typeof tipe !== 'undefined' && tipe === 'PULANG' && typeof workChecklistOpenAfterCheckout === 'function') {
+  setTimeout(workChecklistOpenAfterCheckout, 900);
+ }
  if (res && res.success && typeof tipe !== 'undefined' && tipe === 'MASUK') { setTimeout(cekShiftPopupAbsen, 1200); }
  resetAttendanceButton();
  if (!res || res.success === false) {
