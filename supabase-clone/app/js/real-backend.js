@@ -157,6 +157,13 @@
      return r.data;
     },
 
+  // Cek apakah hari ini sudah absen pulang tetapi checklist belum diisi.
+    checkMyChecklistPending: async function () {
+    var r = await window.sb.rpc('check_my_checklist_pending');
+    if (r.error) return { success: false, pending: false, msg: workChecklistErrorMessage(r.error) };
+    return r.data || { pending: false };
+    },
+
     // Pengiriman dilakukan server-side supaya token bot tidak pernah masuk
     // bundle browser. Edge Function memverifikasi bahwa event milik user yang
     // sedang login, berasal dari kamera, dan berstatus DITERIMA.

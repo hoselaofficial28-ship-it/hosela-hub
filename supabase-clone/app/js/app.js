@@ -1,5 +1,5 @@
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbw6q_5ZaIGrekeBwZ5TKh6X1GpWkFHsa5i6whdwacQkTEa-vvNezHlxFMEQFKZkmm5ffQ/exec';
-var APP_VERSION = '20261210c';
+var APP_VERSION = '20261210d';
 var currentUser = null;
 var currentBagian = null;
 var pinBuffer = '';
@@ -1461,6 +1461,21 @@ function bolehMenuShiftSaya(u) {
  return u.boleh_pilih_shift === true || u.bolehPilihShift === true;
 }
 
+// Kalau karyawan sudah absen pulang tetapi checklist belum diisi (mis. aplikasi
+// ditutup sebelum mengisi), popup wajib dimunculkan lagi saat Home dibuka.
+var _checklistTertundaDitanya = false;
+function cekChecklistTertunda() {
+ if (_checklistTertundaDitanya) return;
+ if (!currentUser || currentUser.bagian === 'Owner' || currentUser.bagian === 'Finance') return;
+ if (typeof workChecklistOpenAfterCheckout !== 'function') return;
+ gasCall('checkMyChecklistPending', [], function (r) {
+  if (r && r.pending) {
+   _checklistTertundaDitanya = true;
+   setTimeout(function () { workChecklistOpenAfterCheckout(); }, 700);
+  }
+ }, function () {});
+}
+
 function loadHome(forceRefresh) {
  var u = currentUser;
  if (!u) return;
@@ -1563,6 +1578,7 @@ menus.push({id:'s-slip-gaji', icon:'receipt', bg:'#e0f2fe', label:'Slip Gaji', s
  window._homeMenus = menus;
  applyDesktopNavigation();
  loadDesktopReports(true);
+ if (typeof cekChecklistTertunda === 'function') setTimeout(cekChecklistTertunda, 1200);
  applyLanguageText();
  setTimeout(prefetchCommonData, 450);
 

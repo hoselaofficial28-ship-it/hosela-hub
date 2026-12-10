@@ -683,8 +683,12 @@ function workChecklistOpenCheckout() {
   }, function () { el.textContent = 'Koneksi gagal. Tutup dan coba lagi.'; });
 }
 
-function workChecklistCloseCheckout() {
+function workChecklistCloseCheckout(paksa) {
   var modal = document.getElementById('work-checkout-modal');
+  if (_workChecklistAfterMode && !paksa) {
+    showToast('Checklist hari ini wajib diisi dulu ya.');
+    return;
+  }
   if (modal) modal.hidden = true;
   var btn = document.getElementById('work-checkout-submit');
   _workChecklistAfterMode = false;
@@ -725,8 +729,8 @@ function workChecklistSubmitCheckout() {
       btn.disabled = false;
       btn.textContent = 'Simpan Checklist';
       if (!res || res.success === false) { showToast((res && res.msg) || 'Checklist gagal disimpan'); return; }
-      workChecklistCloseCheckout();
-      showToast('Checklist tersimpan. Terima kasih!');
+      workChecklistCloseCheckout(true);
+      showToast('Checklist tersimpan. Makasih sudah jujur!');
     }, function () {
       btn.disabled = false;
       btn.textContent = 'Simpan Checklist';
@@ -739,38 +743,57 @@ function workChecklistSubmitCheckout() {
   submitAttendanceCamera();
 }
 
-// Checklist SETELAH absen pulang (pengingat, tidak memblokir absensi).
+// Checklist WAJIB setelah absen pulang: HP bergetar, popup muncul, harus diisi.
 function workChecklistOpenAfterCheckout() {
   var modal = document.getElementById('work-checkout-modal');
   var el = document.getElementById('work-checkout-list');
   if (!modal || !el) return;
+
   _workChecklistAfterMode = true;
   _workCheckoutAnswers = [];
   _workCheckoutTasks = [];
   modal.hidden = false;
-  el.textContent = 'Memuat checklist hari ini...';
-  var btn = document.getElementById('work-checkout-submit');
-  var judul = document.querySelector('#work-checkout-modal h2');
+
+  // getar singkat (dukungan tergantung browser/HP)
+  try { if (navigator.vibrate) navigator.vibrate([120, 80, 160]); } catch (e) {}
+
+  var eyebrow = document.querySelector('#work-checkout-modal .eyebrow');
+  var judul = document.getElementById('work-checkout-title');
   var sub = document.querySelector('#work-checkout-modal p');
-  if (judul) judul.textContent = 'Checklist pekerjaan hari ini';
-  if (sub) sub.textContent = 'Absen pulang sudah tercatat. Isi checklist ini sebagai pengingat pekerjaan hari ini (boleh ditutup).';
-  if (btn) { btn.disabled = true; btn.textContent = 'Simpan Checklist'; }
+  var tutup = document.querySelector('#work-checkout-modal .work-checkout-head button');
+  var btn = document.getElementById('work-checkout-submit');
+
+  if (eyebrow) eyebrow.textContent = 'WAJIB DIISI · JUJUR APA ADANYA';
+  if (judul) judul.textContent = 'Jujur ya — mana yang belum selesai hari ini?';
+  if (sub) sub.textContent = 'Centang apa adanya. Checklist ini bukan hukuman, tapi pengingat supaya besok tidak ada pekerjaan yang terlewat.';
+  if (tutup) tutup.hidden = true;
+  if (btn) { btn.disabled = true; btn.textContent = 'Simpan Checklist (wajib)'; }
+
+  el.textContent = 'Memuat checklist hari ini...';
 
   gasCall('getMyWorkChecklist', [], function (result) {
     if (!result || !result.success) { el.textContent = (result && result.msg) || 'Checklist gagal dimuat.'; return; }
     _workCheckoutTasks = result.tasks || [];
-    if (!_workCheckoutTasks.length) { modal.hidden = true; return; }
+    if (!_workCheckoutTasks.length) {
+      // tidak ada tugas hari ini: tidak perlu mengganggu
+      modal.hidden = true;
+      workChecklistCloseCheckout();
+      return;
+    }
     el.innerHTML = _workCheckoutTasks.map(function (task, i) {
       var name = 'work-after-' + i;
-      return '<article class="work-task-card work-answer-card" data-task-id="' + workChecklistEscape(task.id) + '"><div class="work-task-top"><b>' + workChecklistEscape(task.title) + '</b></div>' +
+      return '<article class="work-task-card work-answer-card" data-task-id="' + workChecklistEscape(task.id) + '">' +
+        '<div class="work-task-top"><b>' + workChecklistEscape(task.title) + '</b></div>' +
         (task.instructions ? '<p>' + workChecklistEscape(task.instructions) + '</p>' : '') +
-        '<div class="work-answer-options"><label><input type="radio" name="' + name + '" value="SELESAI" onchange="workChecklistUpdateProgress()"> Selesai</label>' +
+        '<div class="work-answer-options">' +
+        '<label><input type="radio" name="' + name + '" value="SELESAI" onchange="workChecklistUpdateProgress()"> Selesai</label>' +
         (task.allowNotApplicable ? '<label><input type="radio" name="' + name + '" value="TIDAK_TERJADI" onchange="workChecklistUpdateProgress()"> Tidak terjadi</label>' : '') +
-        '<label><input type="radio" name="' + name + '" value="KENDALA" onchange="workChecklistUpdateProgress()"> Ada kendala</label></div>' +
-        '<textarea class="form-input work-answer-note" maxlength="500" rows="2" placeholder="Alasan jika tidak selesai" oninput="workChecklistUpdateProgress()"></textarea></article>';
+        '<label><input type="radio" name="' + name + '" value="KENDALA" onchange="workChecklistUpdateProgress()"> Belum selesai</label></div>' +
+        '<textarea class="form-input work-answer-note" maxlength="500" rows="2" placeholder="Tulis apa adanya: kenapa belum selesai?" oninput="workChecklistUpdateProgress()"></textarea>' +
+        '</article>';
     }).join('');
     workChecklistUpdateProgress();
-  }, function () { el.textContent = 'Koneksi gagal. Tutup dan coba lagi.'; });
+  }, function () { el.textContent = 'Koneksi gagal. Tutup aplikasi lalu buka lagi.'; });
 }
 
 function workChecklistAfterAttendance(result) {
