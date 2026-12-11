@@ -270,6 +270,17 @@
   <button type="button" class="shift-popup-batal" onclick="tutupShiftPopup()">Nanti saja</button>
  </div>
 </div>
+
+<!-- POPUP: tanggal mulai kerja (pertama kali masuk) -->
+<div id="start-date-modal" class="work-checkout-modal" hidden role="dialog" aria-modal="true" aria-labelledby="start-date-title">
+ <div class="work-checkout-panel">
+  <div class="work-checkout-head"><div><div class="eyebrow">SELAMAT BERGABUNG</div><h2 id="start-date-title">Kapan kamu mulai bekerja?</h2><p>Tanggal ini dipakai supaya absensi sebelum kamu masuk <b>tidak dihitung alfa</b>. Isi sesuai hari pertama kerja.</p></div></div>
+  <div class="form-group"><label class="form-label" for="start-date-input">Tanggal mulai kerja</label>
+   <input type="date" class="form-input" id="start-date-input"></div>
+  <div class="field-help" id="start-date-status"></div>
+  <button type="button" class="btn btn-primary" style="width:100%;margin-top:12px" id="start-date-save" onclick="simpanTanggalMulaiKerja()">Simpan tanggal mulai kerja</button>
+ </div>
+</div>
 <!-- HOME -->
 <div class="screen" id="s-home">
  <div class="statusbar"></div>

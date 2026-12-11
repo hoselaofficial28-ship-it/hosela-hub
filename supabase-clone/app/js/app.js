@@ -1580,6 +1580,7 @@ menus.push({id:'s-slip-gaji', icon:'receipt', bg:'#e0f2fe', label:'Slip Gaji', s
  loadDesktopReports(true);
  if (typeof cekChecklistTertunda === 'function') setTimeout(cekChecklistTertunda, 1200);
  setTimeout(function () { if (typeof terapkanBadgePersetujuan === 'function') terapkanBadgePersetujuan(); }, 900);
+ if (typeof cekTanggalMulaiKerja === 'function') cekTanggalMulaiKerja();
  applyLanguageText();
  setTimeout(prefetchCommonData, 450);
 
@@ -2830,6 +2831,68 @@ function hapusLibur(id, nama, tgl, btn) {
 
 var _ownerAccounts = [];
 
+// Popup tanggal mulai kerja untuk karyawan yang belum mengisinya.
+var _startDateDitanya = '';
+function cekTanggalMulaiKerja() {
+ if (!currentUser || currentUser.bagian === 'Owner' || currentUser.bagian === 'Finance') return;
+ if (_startDateDitanya === String(currentUser.id)) return;
+ _startDateDitanya = String(currentUser.id);
+ gasCall('getMyStartDate', [], function (r) {
+  if (!r || r.success === false || !r.harusIsi || r.tglMasuk) return;
+  bukaTanggalMulaiKerja();
+ }, function () { _startDateDitanya = ''; });
+}
+
+function bukaTanggalMulaiKerja() {
+ var modal = document.getElementById('start-date-modal');
+ var input = document.getElementById('start-date-input');
+ if (!modal || !input) return;
+ var hariIni = new Date();
+ var iso = hariIni.getFullYear() + '-' + String(hariIni.getMonth() + 1).padStart(2, '0') + '-' + String(hariIni.getDate()).padStart(2, '0');
+ input.value = iso;
+ var status = document.getElementById('start-date-status');
+ if (status) status.textContent = '';
+ modal.hidden = false;
+}
+
+function simpanTanggalMulaiKerja() {
+ var input = document.getElementById('start-date-input');
+ var status = document.getElementById('start-date-status');
+ var btn = document.getElementById('start-date-save');
+ var nilai = input ? input.value : '';
+ if (!nilai) { if (status) status.textContent = 'Isi tanggal mulai kerja dulu.'; return; }
+ if (btn) btn.disabled = true;
+ gasCall('setMyStartDate', [nilai], function (r) {
+  if (btn) btn.disabled = false;
+  if (!r || r.success === false) { if (status) status.textContent = (r && r.msg) || 'Gagal menyimpan.'; return; }
+  var modal = document.getElementById('start-date-modal');
+  if (modal) modal.hidden = true;
+  showToast('Tanggal mulai kerja tersimpan: ' + nilai);
+ }, function () {
+  if (btn) btn.disabled = false;
+  if (status) status.textContent = 'Koneksi gagal menyimpan.';
+ });
+}
+
+// Owner mengatur/memperbaiki tanggal mulai kerja karyawan.
+function aturTanggalMulaiKerja(userId, nama) {
+ var input = document.getElementById('owner-start-date-' + userId);
+ var nilai = input ? input.value : '';
+ if (!/^\d{4}-\d{2}-\d{2}$/.test(nilai)) { showToast('Pilih tanggal mulai kerja lebih dulu'); return; }
+ gasCall('setUserStartDate', [userId, nilai], function (r) {
+  if (!r || r.success === false) { showToast((r && r.msg) || 'Gagal menyimpan tanggal'); return; }
+  if (r.reprocessMonth) {
+   clearAttendanceMatrixCache(null, r.reprocessMonth);
+   cacheClearAction('getAbsensiRekap');
+   cacheClearAction('getPayrollPreview');
+   showToast('Tanggal dan rekap ' + r.reprocessMonth + ' tersimpan');
+  } else {
+   showToast('Tanggal mulai kerja ' + (r.nama || '') + ' tersimpan');
+  }
+  loadUsers(true);
+ }, function () { showToast('Koneksi gagal menyimpan tanggal'); });
+}
+
 function loadUsers(force) {
  var list = document.getElementById('users-list');
  if (!list) return;
@@ -2897,8 +2960,26 @@ function ownerAccountCard(u, i) {
  return '<div class="list-item owner-user-card" style="cursor:default">'+
   '<div class="avatar" style="background:'+AVT_BG[ci]+';color:'+AVT_TXT[ci]+'">'+htmlEscape(initials(u.nama))+'</div>'+
   '<div class="list-info"><h4>'+nama+'</h4><p>'+jabatan+' · '+bagian+'</p>'+
-  '<p class="owner-user-meta">'+email+' · Terdaftar '+tanggal+'</p></div>'+
-  '<div class="owner-user-actions">'+statusBadge+telegramAction+action+'</div></div>';
+  '<p class="owner-user-meta">'+email+' · Terdaftar '+tanggal+'</p>'+
+  (isOwner ? '' : '<div class="owner-start-date"><label for="owner-start-date-'+u.id+'">Tanggal pertama mulai kerja</label>'+
+   '<div><input id="owner-start-date-'+u.id+'" type="date" class="form-input" value="'+(u.tglMasuk ? htmlEscape(u.tglMasuk) : '')+'" aria-label="Tanggal mulai kerja '+nama+'">'+
+   '<button type="button" class="btn btn-light btn-sm" onclick="aturTanggalMulaiKerja(\''+u.id+'\',\''+esc(u.nama)+'\')">Simpan</button></div></div>')+'</div>'+
+  '<div class="owner-user-actions">'+statusBadge+
+ (!isOwner && currentUser && u.id !== currentUser.id ? '<button class="btn btn-danger btn-sm" onclick="hapusAkunKaryawan(\''+u.id+'\',\''+esc(u.nama)+'\')">Hapus</button>' : '')+
+ telegramAction+action+'</div></div>';
+}
+
+// Hapus akun karyawan permanen (Owner), termasuk slip yang terhubung.
+function hapusAkunKaryawan(userId, nama) {
+ if (!window.confirm('Hapus akun "' + (nama || '') + '" PERMANEN?\n\nLogin, profil, absensi, izin, checklist, dan slip gaji ikut terhapus. Tindakan ini tidak bisa dibatalkan.')) return;
+ var ketik = window.prompt('Ketik nama karyawan untuk konfirmasi:');
+ if (ketik === null) return;
+ if (String(ketik).trim().toLowerCase() !== String(nama || '').trim().toLowerCase()) { showToast('Nama tidak cocok, penghapusan dibatalkan'); return; }
+ gasCall('hapusAkunKaryawan', [userId], function (r) {
+  if (!r || r.success === false) { showToast((r && r.msg) || 'Gagal menghapus akun'); return; }
+  showToast('Akun ' + (r.nama || '') + ' dihapus');
+  loadUsers(true);
+ }, function () { showToast('Koneksi gagal menghapus akun'); });
 }
 
 function setUserAccess(userId, makeActive, nama) {
@@ -6003,6 +6084,10 @@ function renderAttendanceMatrix(res) {
  days += '<div class="att-day att-blank"></div>';
  }
  for (var d = 1; d <= res.days; d++) {
+ if (u.tglMasuk && res.bulan + '-' + String(d).padStart(2, '0') < u.tglMasuk) {
+  days += '<div class="att-day att-not-employed" title="Belum mulai bekerja"><span>'+d+'</span><small>-</small><small>-</small><em>-</em></div>';
+  continue;
+ }
  var item = (u.days && u.days[d]) || {};
  var masuk = item.masuk || '';
  var pulang = item.pulang || '';
@@ -6256,6 +6341,7 @@ function buildAttendanceMatrixRecap(u, res) {
  var totalDays = parseInt(res.days || 0, 10) || 0;
  if (!year || !month || !totalDays || !u || !u.days) return out;
  for (var d = 1; d <= totalDays; d++) {
+ if (u.tglMasuk && res.bulan + '-' + String(d).padStart(2, '0') < u.tglMasuk) continue;
  var item = u.days[d] || {};
  var masuk = item.masuk || '';
  var pulang = item.pulang || '';

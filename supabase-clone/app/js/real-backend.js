@@ -751,6 +751,33 @@
       });
     },
 
+    // Tanggal mulai kerja milik sendiri (dipakai popup pertama kali masuk).
+    getMyStartDate: async function () {
+      var r = await window.sb.rpc('get_my_profile');
+      if (r.error) return { success: false, tglMasuk: '' };
+      var p = Array.isArray(r.data) ? r.data[0] : r.data;
+      return { success: true, tglMasuk: (p && p.tgl_masuk) || '', harusIsi: !!(p && p.perlu_isi_tgl_masuk) };
+    },
+
+    setMyStartDate: async function (args) {
+      var r = await window.sb.rpc('set_my_start_date', { p_tanggal: args[0] });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+
+    setUserStartDate: async function (args) {
+      var r = await window.sb.rpc('set_user_start_date', { p_user_id: args[0], p_tanggal: args[1] });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+
+    // Edge Function membersihkan foto Storage bila perlu, lalu menghapus akun permanen.
+    hapusAkunKaryawan: async function (args) {
+      var r = await window.sb.functions.invoke('delete-karyawan', { body: { userId: args[0] } });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+
     getOwnerAccounts: async function () {
       var r = await window.sb.rpc('get_owner_accounts');
       if (r.error) throw r.error;
@@ -758,7 +785,8 @@
         return {
           id: row.id, nama: row.nama, bagian: row.bagian, jabatan: row.jabatan,
           email: row.email, status: row.status,
-          createdAt: fmtTanggalJamId(row.created_at), nonaktifAt: fmtTanggalJamId(row.nonaktif_at)
+          createdAt: fmtTanggalJamId(row.created_at), nonaktifAt: fmtTanggalJamId(row.nonaktif_at),
+          tglMasuk: row.tgl_masuk || ''
         };
       });
     },
@@ -1247,11 +1275,12 @@
     var end = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10), 0);
     var endKey = end.getFullYear() + '-' + String(end.getMonth() + 1).padStart(2, '0') + '-' + String(end.getDate()).padStart(2, '0');
 
-    var profileQuery = window.sb.from('profiles').select('id,nama,bagian,jabatan').eq('status', 'AKTIF').order('nama');
-    if (targetUserId) profileQuery = profileQuery.eq('id', targetUserId);
-    else profileQuery = profileQuery.not('bagian', 'in', '(Owner,Finance)');
+    function profilesForMatrix(withStartDate) {
+      var query = window.sb.from('profiles').select(withStartDate ? 'id,nama,bagian,jabatan,tgl_masuk' : 'id,nama,bagian,jabatan').eq('status', 'AKTIF').order('nama');
+      return targetUserId ? query.eq('id', targetUserId) : query.not('bagian', 'in', '(Owner,Finance)');
+    }
     var results = await Promise.all([
-      profileQuery,
+      profilesForMatrix(true),
       window.sb.from('attendance_events').select('id,user_id,tanggal,jam,tipe,status,source,catatan').gte('tanggal', start).lte('tanggal', endKey).order('created_at'),
       window.sb.from('attendance_details').select('id,user_id,tanggal,waktu,tipe,keterangan').gte('tanggal', start).lte('tanggal', endKey),
       window.sb.from('attendance_anomalies').select('id,user_id,tanggal,tipe,status').gte('tanggal', start).lte('tanggal', endKey).eq('status', 'MENUNGGU'),
@@ -1259,10 +1288,15 @@
       window.sb.rpc('get_late_leave_calendar', { p_bulan: bulanKey }),
       window.sb.from('leave_requests').select('user_id,tanggal,jenis,keterangan,status').eq('status', 'DISETUJUI').gte('tanggal', start).lte('tanggal', endKey)
     ]);
+    // Frontend bisa terbit beberapa menit sebelum migration tanggal masuk.
+    // Selama kolom belum ada, kalender lama tetap dapat dibaca.
+    if (results[0].error && /tgl_masuk/i.test(results[0].error.message || '')) {
+      results[0] = await profilesForMatrix(false);
+    }
     var failed = results.find(function (x) { return x.error; });
     if (failed) return { success: false, msg: failed.error.message };
 
-    var users = (results[0].data || []).map(function (p) { return { id: p.id, nama: p.nama, bagian: p.bagian, jabatan: p.jabatan, days: {} }; });
+    var users = (results[0].data || []).map(function (p) { return { id: p.id, nama: p.nama, bagian: p.bagian, jabatan: p.jabatan, tglMasuk: p.tgl_masuk || '', days: {} }; });
     var userMap = {};
     users.forEach(function (u) { userMap[u.id] = u; });
     var totalMasuk = 0, totalPulang = 0;
@@ -1313,6 +1347,11 @@
       if (row.userId && kunciTanggal) employeeScheduleMap[String(row.userId) + '|' + kunciTanggal] = row;
     });
     users.forEach(function (u) {
+      if (u.tglMasuk) {
+        Object.keys(u.days).forEach(function (day) {
+          if (bulanKey + '-' + String(day).padStart(2, '0') < u.tglMasuk) delete u.days[day];
+        });
+      }
       Object.keys(u.days).forEach(function (day) {
         var cell = u.days[day], dateKey = bulanKey + '-' + String(day).padStart(2, '0');
         var schedule = employeeScheduleMap[u.id + '|' + dateKey] || { jamMasuk: '08:00', jamPulang: '18:00', shiftName: 'Shift Pagi' };

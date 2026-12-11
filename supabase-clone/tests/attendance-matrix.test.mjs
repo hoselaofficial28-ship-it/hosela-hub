@@ -28,10 +28,16 @@ const fixtures = {
   ],
 };
 
+let missingStartDateColumn = false;
 function queryFor(table) {
   const result = { data: [...(fixtures[table] || [])], error: null };
   const chain = {
-    select() { return chain; },
+    select(columns) {
+      if (table === 'profiles' && missingStartDateColumn && columns.includes('tgl_masuk')) {
+        result.error = { message: 'column profiles.tgl_masuk does not exist' };
+      }
+      return chain;
+    },
     eq(column, value) { if (table === 'leave_requests') result.data = result.data.filter(row => row[column] === value); return chain; },
     in(column, values) { if (table === 'leave_requests') result.data = result.data.filter(row => values.includes(row[column])); return chain; },
     range(start, end) { result.data = result.data.slice(start, end + 1); return chain; },
@@ -125,6 +131,23 @@ vm.runInContext(appSource.slice(
 uiContext.renderAttendanceMatrix(matrix);
 assert.match(matrixUi.innerHTML, /title="Sakit disetujui"[^>]*><span>7<\/span>/);
 assert.match(matrixUi.innerHTML, /title="Absen"[^>]*><span>8<\/span>/);
+
+missingStartDateColumn = true;
+const beforeMigration = await window.realBackend('getAbsensiMatrix', ['2026-10']);
+assert.equal(beforeMigration.success, true, 'kalender tetap terbuka sebelum kolom tanggal masuk dipasang');
+missingStartDateColumn = false;
+
+// Akun baru mulai 8 Oktober: tanggal 6-7 harus hilang dari hitungan dan
+// kalender, sedangkan alfa pada tanggal 8 tetap berlaku.
+fixtures.profiles[0].tgl_masuk = '2026-10-08';
+const newEmployee = await window.realBackend('getAbsensiMatrix', ['2026-10']);
+assert.equal(newEmployee.users[0].days[6], undefined);
+assert.equal(newEmployee.users[0].days[7], undefined);
+assert.equal(newEmployee.users[0].days[8].absen, true);
+uiContext.renderAttendanceMatrix(newEmployee);
+assert.match(matrixUi.innerHTML, /title="Belum mulai bekerja"><span>6<\/span>/);
+assert.match(matrixUi.innerHTML, /title="Absen"[^>]*><span>8<\/span>/);
+delete fixtures.profiles[0].tgl_masuk;
 
 const history = await window.realBackend('getIzinHistory', [0]);
 assert.equal(history.success, true);
