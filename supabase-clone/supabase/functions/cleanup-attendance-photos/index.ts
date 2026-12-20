@@ -65,10 +65,10 @@ Deno.serve(async (req) => {
     }
 
     const bucket = admin.storage.from('attendance-photos')
-    // Kebijakan Owner 23 Okt 2026: foto hanya disimpan selama 15 hari agar
-    // pemakaian Storage tetap kecil. File yang tepat berumur 15 hari atau
+    // Kebijakan Owner 20 Des 2026: foto hanya disimpan 3 hari (sebelumnya 15 hari) agar
+    // pemakaian Storage dan egress Supabase tetap kecil. File berumur 3 hari atau
     // lebih lama sudah masuk daftar pembersihan pada eksekusi berikutnya.
-    const cutoff = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000)
+    const cutoff = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000)
     const pathsToDelete: string[] = []
 
     const { data: users, error: usersError } = await bucket.list('', {
