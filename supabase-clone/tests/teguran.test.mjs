@@ -66,6 +66,12 @@ assert.match(list, /Salah kirim &lt;3x&gt;/);
 assert.match(list, /href="https:\/\/drive\.google\.com\/file\/d\/sp1" target="_blank" rel="noopener noreferrer"/);
 assert.match(list, /Oleh Agen HRD \(Claude\)</, 'label agen tidak dobel');
 assert.match(list, /Tidak ada teguran aktif/);
+// Tabel ringkas Status saat ini: tingkat aktif, berakhir, SP otomatis terbaru (6 bulan)
+const tabel = list.slice(list.indexOf('<section class=\"teguran-status\">'), list.indexOf('</section>'));
+assert.match(tabel, /Status saat ini/);
+assert.match(tabel, /<tr class=\"teguran-status-aktif\"><td>Dimas &lt;b&gt;<\/td><td><span class=\"teguran-badge teguran-sp1 teguran-badge-kecil\">SP1<\/span><\/td><td>15 Mei 2027<\/td><td><span class=\"teguran-badge teguran-sp1 teguran-badge-kecil\">SP1<\/span> Nov 2026<\/td><\/tr>/);
+assert.match(tabel, /<tr><td>Rina<\/td><td><span class=\"teguran-status-kosong\">—<\/span><\/td>/, 'karyawan tanpa teguran tetap tampil');
+assert.ok(list.indexOf('Status saat ini') < list.indexOf('teguran-row'), 'tabel status di atas daftar kartu');
 
 // Form: saran mengikuti karyawan, simpan → beri_teguran lalu notifikasi Telegram
 ctx.bukaFormTeguran('u1');

@@ -41,6 +41,29 @@ function teguranBadge(tingkat, kecil) {
   return '<span class="teguran-badge teguran-' + teguranEsc(t.toLowerCase()) + (kecil ? ' teguran-badge-kecil' : '') + '">' + teguranEsc(TEGURAN_LABEL[t] || t) + '</span>';
 }
 
+function teguranBulan(bulanKey) {
+  var m = String(bulanKey || '').match(/^(\d{4})-(\d{2})$/);
+  return m ? TEGURAN_BULAN[parseInt(m[2], 10) - 1] + ' ' + m[1] : String(bulanKey || '-');
+}
+
+// Tabel ringkas "Status saat ini": siapa sedang kena teguran/SP apa, sampai kapan, dan SP otomatis
+// dari telat (yang terbaru dalam 6 bulan). Data sama dengan daftar kartu di bawahnya.
+function teguranTabelStatus(orang) {
+  var baris = orang.map(function (o) {
+    var top = teguranAktifTertinggi(o.riwayat);
+    var oto = (o.spOtomatis || [])[0];
+    var otoLain = Math.max(0, (o.spOtomatis || []).length - 1);
+    return '<tr' + (top ? ' class="teguran-status-aktif"' : '') + '><td>' + teguranEsc(o.nama) + '</td>' +
+      '<td>' + (top ? teguranBadge(top.tingkat, true) : '<span class="teguran-status-kosong">—</span>') + '</td>' +
+      '<td>' + (top ? teguranEsc(teguranTanggal(top.berlakuSampai)) : '<span class="teguran-status-kosong">—</span>') + '</td>' +
+      '<td>' + (oto ? teguranBadge(oto.tingkat, true) + ' ' + teguranEsc(teguranBulan(oto.bulan)) + (otoLain ? ' <span class="teguran-status-kosong">(+' + otoLain + ')</span>' : '') : '<span class="teguran-status-kosong">—</span>') + '</td></tr>';
+  }).join('');
+  return '<section class="teguran-status"><div class="teguran-status-judul">Status saat ini</div>' +
+    '<table class="teguran-status-tabel"><thead><tr><th>Karyawan</th><th>Teguran aktif</th><th>Berakhir</th><th>SP otomatis (telat)</th></tr></thead>' +
+    '<tbody>' + baris + '</tbody></table>' +
+    '<div class="field-help">SP otomatis = dari keterlambatan, yang terbaru dalam 6 bulan; tidak dihitung dalam saran tingkat.</div></section>';
+}
+
 function teguranStatus(w) {
   if (w.dibatalkan) return 'Dibatalkan';
   return w.aktif ? 'Aktif s/d ' + teguranTanggal(w.berlakuSampai) : 'Selesai ' + teguranTanggal(w.berlakuSampai);
@@ -69,7 +92,8 @@ function renderTeguranList() {
   var orang = _teguranData.karyawan || [];
   if (!orang.length) { list.innerHTML = '<div class="empty-state">Belum ada karyawan aktif.</div>'; return; }
   var adaAktif = orang.filter(function (o) { return teguranAktifTertinggi(o.riwayat); }).length;
-  var html = '<div class="teguran-ringkasan"><span>' + adaAktif + ' dari ' + orang.length + ' karyawan punya teguran aktif</span></div>';
+  var html = teguranTabelStatus(orang) +
+    '<div class="teguran-ringkasan"><span>' + adaAktif + ' dari ' + orang.length + ' karyawan punya teguran aktif</span></div>';
   orang.forEach(function (o) {
     var top = teguranAktifTertinggi(o.riwayat);
     var riwayat = o.riwayat || [];

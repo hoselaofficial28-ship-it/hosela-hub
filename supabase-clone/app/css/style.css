@@ -4882,3 +4882,10 @@ body:not(.phone-mode) .navbar .pc-nav-badge{margin-left:auto;background:#dc2626;
 .teguran-saya{background:#fff;border:1px solid #fecaca;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:13px}
 .teguran-saya-kosong{border-color:#e2e8f0;display:flex;justify-content:space-between;color:#475569}
 .teguran-saya-row{padding:8px 0;border-top:1px solid #f1f5f9}
+.teguran-status{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px;margin-bottom:12px}
+.teguran-status-judul{font-weight:700;font-size:14px;margin-bottom:8px}
+.teguran-status-tabel{width:100%;border-collapse:collapse;font-size:12px}
+.teguran-status-tabel th{text-align:left;font-weight:600;color:#64748b;padding:4px 4px 6px;border-bottom:1px solid #e2e8f0}
+.teguran-status-tabel td{padding:7px 4px;border-bottom:1px solid #f1f5f9;vertical-align:middle}
+.teguran-status-aktif td:first-child{font-weight:700}
+.teguran-status-kosong{color:#94a3b8}
