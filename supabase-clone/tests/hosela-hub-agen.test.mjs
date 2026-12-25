@@ -189,7 +189,7 @@ const tools = (await kirim({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).jso
 assert.deepEqual(tools.map((t) => t.name), ['lembur_menunggu', 'putuskan_lembur', 'peraturan_kantor', 'daftar_kontrak', 'kelengkapan_akun_baru', 'simpan_kontrak']);
 assert.deepEqual(tools.map((t) => t.annotations.readOnlyHint), [true, false, true, true, true, false]);
 assert.ok(tools.every((t) => t.annotations.destructiveHint === false));
-assert.equal(ini.json.result.serverInfo.version, '0.3.0');
+assert.equal(ini.json.result.serverInfo.version, '0.3.1');
 
 // ---------------------------------------------------------------- peraturan_kantor (baca saja)
 {
@@ -309,6 +309,8 @@ assert.match(tanpaTelegram.notifikasi_owner, /^TIDAK TERKIRIM: TELEGRAM_BOT_TOKE
   const ab = isi(await tool('kelengkapan_akun_baru', {}, { h: hk }));
   assert.equal(ab.jumlah, 1, 'hanya akun aktif 30 hari terakhir; Owner/Finance/Jaya/nonaktif tidak ikut');
   const a0 = ab.akun[0];
+  assert.deepEqual({ bagian: a0.bagian, jabatan: a0.jabatan, bd: a0.bagian_diisi, jd: a0.jabatan_diisi }, { bagian: 'Gudang', jabatan: 'Admin Packing 2', bd: true, jd: true },
+    'teks bagian/jabatan tidak tertimpa tanda sudah-diisi');
   assert.deepEqual({ jadwal: a0.jadwal_shift, jd: a0.job_desk, gaji: a0.gaji_diisi, k: a0.kontrak_training, kurang: a0.kurang, dibuat: a0.akun_dibuat },
     { jadwal: false, jd: true, gaji: false, k: false, kurang: ['jadwal shift', 'gaji (diisi Owner)', 'data kontrak/training'], dibuat: '2026-12-20' },
     'shift yang sudah berakhir tidak dihitung; job desk Packing berlaku untuk bagian Gudang');

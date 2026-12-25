@@ -37,7 +37,7 @@ export type HubAgenConfig = {
 type Baris = Record<string, any>
 
 const AGEN_KODE = 'AGEN_HRD'
-const SERVER_INFO = { name: 'hosela-hub-agen', title: 'Hosela Hub — Agen HRD (tindakan terbatas)', version: '0.3.0' }
+const SERVER_INFO = { name: 'hosela-hub-agen', title: 'Hosela Hub — Agen HRD (tindakan terbatas)', version: '0.3.1' }
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const DEFAULT_PROTOCOL_VERSION = '2025-06-18'
 const PANJANG_KUNCI_MINIMUM = 32
@@ -478,14 +478,15 @@ async function kelengkapanAkunBaru(cfg: HubAgenConfig, args: Baris) {
     const jd = jobdeskUntuk(p, jobdesks as Baris[])
     const k = (kontrak.get(String(p.id)) || [])[0] || null
     const cek = {
-      bagian: Boolean(String(p.bagian || '').trim()),
-      jabatan: Boolean(String(p.jabatan || '').trim()),
+      // Nama tanda berbeda dari kolom bagian/jabatan supaya tidak menimpa teks aslinya di hasil.
+      bagian_diisi: Boolean(String(p.bagian || '').trim()),
+      jabatan_diisi: Boolean(String(p.jabatan || '').trim()),
       jadwal_shift: shift.length > 0,
       job_desk: Boolean(jd && /^https?:\/\//i.test(String(jd.link || ''))),
       gaji_diisi: Number(p.gaji_bulanan) > 0,
       kontrak_training: Boolean(k),
     }
-    const LABEL: Record<string, string> = { bagian: 'bagian', jabatan: 'jabatan', jadwal_shift: 'jadwal shift', job_desk: 'job desk', gaji_diisi: 'gaji (diisi Owner)', kontrak_training: 'data kontrak/training' }
+    const LABEL: Record<string, string> = { bagian_diisi: 'bagian', jabatan_diisi: 'jabatan', jadwal_shift: 'jadwal shift', job_desk: 'job desk', gaji_diisi: 'gaji (diisi Owner)', kontrak_training: 'data kontrak/training' }
     return {
       user_id: p.id, nama: p.nama, bagian: p.bagian, jabatan: p.jabatan,
       akun_dibuat: new Date(Date.parse(String(p.created_at)) + 7 * 3600 * 1000).toISOString().slice(0, 10),
