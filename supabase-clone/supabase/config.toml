@@ -11,6 +11,12 @@ verify_jwt = false
 # kunci salah/kosong = ditolak 401, secret belum dipasang = semua ditolak 503.
 verify_jwt = false
 
+[functions.hosela-hub-agen]
+# Connector MCP "Agen HRD (Claude)": tindakan terbatas (setujui/tolak lembur).
+# Claude mengirim kunci sendiri (Authorization: Bearer <HOSELA_HUB_AGEN_KEY>),
+# bukan JWT Supabase; kunci dicek di dalam function (salah = 401, belum diisi = 503).
+verify_jwt = false
+
 [functions.notify-attendance-telegram]
 # JWT diverifikasi lagi di dalam function dan event wajib milik pemanggil.
 # Ini menghindari perbedaan metode validasi JWT gateway antar versi Supabase.
