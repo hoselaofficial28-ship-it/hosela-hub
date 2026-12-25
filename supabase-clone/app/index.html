@@ -9,14 +9,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261226a">
+<link rel="stylesheet" href="css/style.css?v=20261226b">
 
 
 
 
 
 
-<link rel="manifest" href="/manifest.webmanifest?v=20261226a">
+<link rel="manifest" href="/manifest.webmanifest?v=20261226b">
 <meta name="theme-color" content="#1557d8">
 <meta name="application-name" content="Hosela Hub">
 <meta name="mobile-web-app-capable" content="yes">
@@ -419,6 +419,31 @@
  <div class="nav-item active"><div class="nav-icon"></div><div class="nav-label" style="color:var(--blue)">Jobdesk</div></div>
  <div class="nav-item" onclick="goTo('s-pengumuman')"><div class="nav-icon"></div><div class="nav-label">Pengumuman</div></div>
  <div class="nav-item" onclick="goTo('s-ide')"><div class="nav-icon"></div><div class="nav-label">Ide Tim</div></div>
+ </div>
+</div>
+
+<!-- TEGURAN & SP (Owner & Finance) -->
+<div class="screen" id="s-teguran">
+ <div class="statusbar"></div>
+ <div class="header"><div class="header-row"><button class="back-btn" onclick="goBack()">‹</button><div><h1>Teguran &amp; SP</h1><p>Khusus Owner &amp; Finance · aktif 6 bulan · riwayat tidak dihapus</p></div></div><div class="gold-line"></div></div>
+ <div class="content teguran-page">
+  <section class="card" id="teguran-form" hidden>
+   <div class="card-title"><div class="card-dot"></div>Beri teguran</div>
+   <div class="owner-form-grid">
+    <div class="form-group owner-form-span"><label class="form-label" for="teguran-karyawan">Karyawan</label><select class="form-input" id="teguran-karyawan" onchange="teguranGantiKaryawan()"></select></div>
+    <div class="form-group"><label class="form-label" for="teguran-tingkat">Tingkat</label><select class="form-input" id="teguran-tingkat"><option value="LISAN">Teguran lisan</option><option value="SP1">SP1</option><option value="SP2">SP2</option><option value="SP3">SP3</option></select></div>
+    <div class="form-group"><label class="form-label" for="teguran-tanggal">Tanggal</label><input type="date" class="form-input" id="teguran-tanggal"></div>
+    <p class="field-help owner-form-span" id="teguran-saran"></p>
+    <div class="form-group owner-form-span"><label class="form-label" for="teguran-alasan">Alasan</label><textarea class="form-input" id="teguran-alasan" rows="3" maxlength="1000" placeholder="Contoh: tidak menjalankan checklist packing 3 hari berturut-turut"></textarea></div>
+    <div class="form-group owner-form-span"><label class="form-label" for="teguran-pasal">Pasal Peraturan Kantor yang dilanggar</label><select class="form-input" id="teguran-pasal"></select></div>
+    <div class="form-group owner-form-span"><label class="form-label" for="teguran-link">Tautan surat SP di Drive (opsional)</label><input type="url" class="form-input" id="teguran-link" placeholder="https://drive.google.com/file/d/..."></div>
+   </div>
+   <p class="field-help">Pemberi tercatat otomatis. Teguran tidak bisa dihapus; kalau salah input, pakai Batalkan di riwayat (riwayat tetap tersimpan). Owner dikabari lewat Telegram.</p>
+   <p class="kontrak-form-error" id="teguran-form-error" role="alert"></p>
+   <div class="kontrak-form-actions"><button type="button" class="btn btn-secondary" onclick="tutupFormTeguran()">Batal</button><button type="button" class="btn btn-primary" id="teguran-simpan-btn" onclick="simpanFormTeguran()">Simpan</button></div>
+  </section>
+  <button type="button" class="btn btn-primary teguran-tombol-baru" onclick="bukaFormTeguran('')">Beri teguran</button>
+  <div id="teguran-list"></div>
  </div>
 </div>
 
@@ -1164,6 +1189,7 @@
  <div class="gold-line"></div>
  </div>
  <div class="content">
+ <div id="teguran-saya"></div>
  <div style="display:flex;gap:8px;margin-bottom:12px">
  <select id="att-matrix-bulan" class="form-input" style="flex:1" onchange="loadAttendanceMatrix(true)"></select>
  </div>
@@ -1317,15 +1343,16 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="js/supabase-client.js"></script>
-<script src="js/photo-storage.js?v=20261226a"></script>
-<script src="js/real-backend.js?v=20261226a"></script>
-<script src="js/dashboard-reports.js?v=20261226a"></script>
-<script src="js/mock-backend.js?v=20261226a"></script>
-<script src="js/app.js?v=20261226a"></script>
-<script src="js/work-checklist.js?v=20261226a"></script>
-<script src="js/late-leave.js?v=20261226a"></script>
-<script src="js/kontrak.js?v=20261226a"></script>
-<script src="js/payroll.js?v=20261226a"></script>
-<script src="js/preview.js?v=20261226a"></script>
+<script src="js/photo-storage.js?v=20261226b"></script>
+<script src="js/real-backend.js?v=20261226b"></script>
+<script src="js/dashboard-reports.js?v=20261226b"></script>
+<script src="js/mock-backend.js?v=20261226b"></script>
+<script src="js/app.js?v=20261226b"></script>
+<script src="js/work-checklist.js?v=20261226b"></script>
+<script src="js/late-leave.js?v=20261226b"></script>
+<script src="js/kontrak.js?v=20261226b"></script>
+<script src="js/teguran.js?v=20261226b"></script>
+<script src="js/payroll.js?v=20261226b"></script>
+<script src="js/preview.js?v=20261226b"></script>
 </body>
 </html>

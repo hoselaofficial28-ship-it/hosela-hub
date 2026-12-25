@@ -4853,3 +4853,32 @@ body:not(.phone-mode) .navbar .pc-nav-badge{margin-left:auto;background:#dc2626;
 .kontrak-riwayat-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0}
 .kontrak-form-error{color:#b91c1c;font-size:13px;min-height:1em;margin:6px 0}
 .kontrak-form-actions{display:flex;gap:8px;justify-content:flex-end}
+
+/* ===== Teguran & SP (Owner & Finance, karyawan: Teguran saya) — 26 Des 2026 ===== */
+.teguran-tombol-baru{width:100%;margin-bottom:12px}
+.teguran-ringkasan{font-size:12px;color:#475569;margin:0 0 10px}
+.teguran-row{background:#fff;border:1px solid #e2e8f0;border-left:4px solid #cbd5e1;border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.teguran-row-aktif{border-left-color:#dc2626}
+.teguran-row-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.teguran-info{display:flex;flex-direction:column;min-width:0}
+.teguran-info strong{font-size:15px}
+.teguran-info span{font-size:12px;color:#64748b}
+.teguran-bersih{font-size:12px;color:#15803d;background:#dcfce7;padding:3px 8px;border-radius:8px;white-space:nowrap}
+.teguran-detail{font-size:13px;color:#334155;margin:8px 0}
+.teguran-aksi{display:flex;flex-wrap:wrap;gap:6px}
+.teguran-badge{font-size:12px;font-weight:700;padding:3px 8px;border-radius:8px;white-space:nowrap}
+.teguran-badge-kecil{font-size:11px;padding:2px 6px}
+.teguran-lisan{background:#e0f2fe;color:#0369a1}
+.teguran-sp1{background:#fef3c7;color:#b45309}
+.teguran-sp2{background:#fee2e2;color:#b91c1c}
+.teguran-sp3{background:#7f1d1d;color:#fff}
+.teguran-riwayat{margin-top:10px;border-top:1px dashed #e2e8f0;padding-top:8px}
+.teguran-riwayat-row{font-size:13px;padding:8px 0;border-bottom:1px solid #f1f5f9}
+.teguran-riwayat-head{display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:12px;color:#475569}
+.teguran-riwayat-aksi{display:flex;gap:12px;margin-top:4px;font-size:12px}
+.teguran-batal{opacity:.6}
+.teguran-batal .teguran-riwayat-head span{text-decoration:line-through}
+.btn-link-danger{background:none;border:none;color:#b91c1c;font-size:12px;font-weight:600;padding:0;cursor:pointer}
+.teguran-saya{background:#fff;border:1px solid #fecaca;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:13px}
+.teguran-saya-kosong{border-color:#e2e8f0;display:flex;justify-content:space-between;color:#475569}
+.teguran-saya-row{padding:8px 0;border-top:1px solid #f1f5f9}

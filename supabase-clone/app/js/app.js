@@ -1,5 +1,5 @@
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbw6q_5ZaIGrekeBwZ5TKh6X1GpWkFHsa5i6whdwacQkTEa-vvNezHlxFMEQFKZkmm5ffQ/exec';
-var APP_VERSION = '20261226a';
+var APP_VERSION = '20261226b';
 var currentUser = null;
 var currentBagian = null;
 var pinBuffer = '';
@@ -159,6 +159,7 @@ var MENU_I18N = {
  's-review-telat': { en:['Late Review','Late tolerance'], zh:['迟到审核','迟到宽限'] },
  's-payroll': { en:['Payroll','Review and publish payslips'], zh:['薪资发放','审核并发布工资单'] },
  's-kontrak': { en:['Employee Contracts','Training & contracts'], zh:['员工合同','试用期与合同'] },
+ 's-teguran': { en:['Warnings & SP','Verbal warning to SP3'], zh:['警告与警告信','口头警告至SP3'] },
  's-tambah-pengumuman': { en:['Create Announcement','New update'], zh:['新建公告','发布新信息'] },
  's-manage-users': { en:['Manage Team','Activate / deactivate'], zh:['团队管理','启用 / 停用'] },
  's-shift-settings': { en:['Shift Settings','Assign employee work hours'], zh:['班次设置','安排员工工作时间'] },
@@ -934,6 +935,7 @@ function goTo(id) {
  if (id === 's-ide') loadIde();
  if (id === 's-jobdesk') loadJobdeskList();
  if (id === 's-kontrak') loadKontrakKaryawan();
+ if (id === 's-teguran') loadTeguran();
  if (id === 's-work-checklist') loadWorkChecklist();
  if (id === 's-kalender') loadKalender();
  if (id === 's-manage-users') loadUsers();
@@ -948,6 +950,7 @@ function goTo(id) {
  if (id === 's-sanksi-manual') loadSanksiManual();
  if (id === 's-review-telat') loadReviewTelat();
  if (id === 's-catatan-kehadiran') loadAttendanceMatrix();
+ if (id === 's-catatan-kehadiran' && typeof loadTeguranSaya === 'function') loadTeguranSaya();
  if (id === 's-shift-saya') loadShiftSayaLayar();
  if (id === 's-setting-gaji') loadSalarySettings();
  if (id === 's-payroll') loadPayroll();
@@ -1562,6 +1565,7 @@ menus.push({id:'s-slip-gaji', icon:'receipt', bg:'#e0f2fe', label:'Slip Gaji', s
  menus.push({id:'s-review-telat', icon:'check', bg:'#fff7ed', label:'Review Telat', sub:'Toleransi izin telat'});
  menus.push({id:'s-payroll', icon:'card', bg:'#ede9fe', label:'Penggajian', sub:'Pratinjau dan terbitkan slip'});
  menus.push({id:'s-kontrak', icon:'file', bg:'#ede9fe', label:'Kontrak Karyawan', sub:'Training & kontrak tim'});
+ menus.push({id:'s-teguran', icon:'alert', bg:'#fee2e2', label:'Teguran & SP', sub:'Teguran lisan sampai SP3'});
  }
  if (u.bagian === 'Owner') {
  menus.push({id:'s-shift-settings', icon:'clock', bg:'#e0f2fe', label:'Pengaturan Shift', sub:'Atur jam kerja tim'});
@@ -1574,6 +1578,7 @@ menus.push({id:'s-slip-gaji', icon:'receipt', bg:'#e0f2fe', label:'Slip Gaji', s
  menus.push({id:'s-review-telat', icon:'check', bg:'#fff7ed', label:'Review Telat', sub:'Toleransi izin telat'});
  menus.push({id:'s-payroll', icon:'card', bg:'#ede9fe', label:'Penggajian', sub:'Tinjau gaji tim'});
  menus.push({id:'s-kontrak', icon:'file', bg:'#ede9fe', label:'Kontrak Karyawan', sub:'Training & kontrak tim'});
+ menus.push({id:'s-teguran', icon:'alert', bg:'#fee2e2', label:'Teguran & SP', sub:'Teguran lisan sampai SP3'});
  }
  menus.push({id:'s-ganti-pin', icon:'lock', bg:'#f1f5f9', label:'Ganti Sandi', sub:'Ubah PIN login kamu'});
  var prevBtn = document.querySelector('.preview-btn');
@@ -2162,7 +2167,7 @@ function startHomeClock() {
 
 function menuCategory(m) {
  if (['s-absensi-camera','s-catatan-kehadiran','s-izin','s-slip-gaji'].indexOf(m.id) !== -1) return 'Kehadiran & Personal';
- if (['s-kelola-izin','s-payroll','s-kontrak','s-setting-gaji','s-sanksi-manual','s-review-telat','s-laporan-absensi','s-kalender','s-shift-settings'].indexOf(m.id) !== -1) return 'Finance & Owner';
+ if (['s-kelola-izin','s-payroll','s-kontrak','s-teguran','s-setting-gaji','s-sanksi-manual','s-review-telat','s-laporan-absensi','s-kalender','s-shift-settings'].indexOf(m.id) !== -1) return 'Finance & Owner';
  if (['s-jobdesk','s-work-checklist','s-kpi-check','s-papan-peringkat','s-peraturan'].indexOf(m.id) !== -1) return 'Kerja & Produktivitas';
  if (['s-pengumuman','s-ide','s-notifikasi','s-tambah-pengumuman'].indexOf(m.id) !== -1) return 'Komunikasi Tim';
  return 'Akun';

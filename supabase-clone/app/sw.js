@@ -1,4 +1,4 @@
-const APP_VERSION = '20261226a';
+const APP_VERSION = '20261226b';
 const CACHE_NAME = 'hosela-hub-' + APP_VERSION;
 const ASSETS = [
   './',
@@ -10,6 +10,7 @@ const ASSETS = [
   './js/payroll.js',
   './js/late-leave.js',
   './js/kontrak.js',
+  './js/teguran.js',
   './js/photo-storage.js',
   './js/preview.js',
   './js/real-backend.js',

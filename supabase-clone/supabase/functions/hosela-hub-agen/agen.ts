@@ -37,7 +37,7 @@ export type HubAgenConfig = {
 type Baris = Record<string, any>
 
 const AGEN_KODE = 'AGEN_HRD'
-const SERVER_INFO = { name: 'hosela-hub-agen', title: 'Hosela Hub — Agen HRD (tindakan terbatas)', version: '0.3.1' }
+const SERVER_INFO = { name: 'hosela-hub-agen', title: 'Hosela Hub — Agen HRD (tindakan terbatas)', version: '0.4.0' }
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const DEFAULT_PROTOCOL_VERSION = '2025-06-18'
 const PANJANG_KUNCI_MINIMUM = 32
@@ -48,9 +48,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // Baca: hanya GET. Tulis: hanya POST ke fungsi yang dibatasi di database.
 const SUMBER_BACA = new Set([
   'overtime_requests', 'profiles', 'attendance_events', 'payroll_runs', 'rpc/get_jadwal_karyawan', 'rules',
-  'employee_contracts', 'employee_shift_assignments', 'jobdesks',
+  'employee_contracts', 'employee_shift_assignments', 'jobdesks', 'employee_warnings', 'warning_history',
 ])
-const SUMBER_TULIS = new Set(['rpc/agen_putuskan_lembur', 'rpc/agen_simpan_kontrak'])
+const SUMBER_TULIS = new Set(['rpc/agen_putuskan_lembur', 'rpc/agen_simpan_kontrak', 'rpc/agen_beri_teguran'])
 // Jaya = akun tes pemilik; sama dengan AKUN_TES di real-backend.js dan hosela-hub-mcp.
 const AKUN_TES: Record<string, string> = { '7d1e3f88-1b10-4486-9361-e38211376330': 'Jaya (akun tes pemilik)' }
 
@@ -58,6 +58,7 @@ const PETUNJUK_SERVER = [
   'Connector tindakan terbatas untuk Agen HRD (Claude) di Hosela Hub.',
   'Saat ini bisa: membaca Peraturan Kantor (teks lengkap), melihat pengajuan lembur yang menunggu lalu menyetujui atau menolaknya dengan alasan,',
   'melihat kontrak/masa training karyawan dan kelengkapan akun baru, serta mengisi atau mengubah data kontrak dengan alasan.',
+  'Teguran & SP: melihat teguran aktif dan saran tingkat berikutnya, serta memberi teguran sampai tingkat yang disarankan sistem (alasan wajib, tidak bisa dihapus).',
   'Setiap keputusan tercatat atas nama Agen HRD (Claude) dan dikirim ke Telegram Owner.',
   'Tidak bisa mengubah nominal gaji, menerbitkan slip, atau menghapus data. Tanggal/jam memakai WIB.',
 ].join(' ')
@@ -155,6 +156,45 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { title: 'Isi / ubah data kontrak', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  },
+  {
+    name: 'daftar_teguran',
+    title: 'Daftar teguran & SP',
+    description:
+      'Teguran lisan/SP manual karyawan: tingkat tertinggi yang masih aktif (6 bulan), saran tingkat berikutnya ' +
+      '(lisan → SP1 → SP2 → SP3), riwayat, dan SP otomatis dari keterlambatan 6 bulan terakhir (keterangan saja, tidak ' +
+      'dihitung dalam saran). Tanpa user_id: karyawan yang punya teguran aktif. Dengan user_id: rincian satu karyawan. Baca saja.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        user_id: { type: 'string', description: 'ID karyawan (opsional).' },
+        hanya_aktif: { type: 'boolean', description: 'Tanpa user_id: true (bawaan) = hanya yang punya teguran aktif; false = semua karyawan.' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { title: 'Daftar teguran & SP', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'beri_teguran',
+    title: 'Beri teguran / SP',
+    description:
+      'Memberi teguran lisan atau SP atas nama Agen HRD (Claude). Agen hanya boleh sampai tingkat yang disarankan sistem ' +
+      '(lihat daftar_teguran); tingkat lebih tinggi diputuskan Owner/Finance di aplikasi. Alasan wajib; pasal = nomor pasal ' +
+      'Peraturan Kantor (lihat peraturan_kantor). Aktif 6 bulan, tidak bisa dihapus, Owner dikabari lewat Telegram.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        user_id: { type: 'string', description: 'ID karyawan (dari daftar_teguran atau daftar_kontrak).' },
+        tingkat: { type: 'string', enum: ['LISAN', 'SP1', 'SP2', 'SP3'] },
+        tanggal: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'YYYY-MM-DD, bawaan hari ini (WIB). Tidak boleh di masa depan.' },
+        alasan: { type: 'string', minLength: 5, maxLength: 1000 },
+        pasal_no: { type: 'integer', minimum: 1, description: 'Nomor pasal Peraturan Kantor yang dilanggar (opsional).' },
+        link: { type: 'string', maxLength: 500, description: 'Tautan surat SP di Google Drive (https://...). Opsional.' },
+      },
+      required: ['user_id', 'tingkat', 'alasan'],
+      additionalProperties: false,
+    },
+    annotations: { title: 'Beri teguran / SP', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
 ]
 
@@ -533,6 +573,101 @@ async function simpanKontrak(cfg: HubAgenConfig, args: Baris) {
   }
 }
 
+// ----------------------------------------------------------------------------
+// Teguran & SP (migrasi 080). Saran tingkat sama dengan teguran_tingkat_berikut() di database.
+// ----------------------------------------------------------------------------
+const TEGURAN_URUT: Record<string, number> = { LISAN: 0, SP1: 1, SP2: 2, SP3: 3 }
+const TEGURAN_JENJANG = ['LISAN', 'SP1', 'SP2', 'SP3']
+function saranTeguran(aktif: Baris[]): string {
+  const max = aktif.reduce((m, w) => Math.max(m, TEGURAN_URUT[String(w.tingkat)] ?? -1), -1)
+  return TEGURAN_JENJANG[Math.min(max + 1, 3)]
+}
+
+async function daftarTeguran(cfg: HubAgenConfig, args: Baris) {
+  const userId = args.user_id == null || args.user_id === '' ? null : String(args.user_id).trim()
+  if (userId && !UUID.test(userId)) throw new InputError(`user_id harus ID karyawan (diterima: "${args.user_id}").`)
+  if (args.hanya_aktif != null && typeof args.hanya_aktif !== 'boolean') throw new InputError('hanya_aktif harus true atau false.')
+  const hanyaAktif = userId ? false : args.hanya_aktif !== false
+  const hariIni = hariIniWib(cfg)
+  const d = new Date(`${hariIni}T00:00:00Z`)
+  d.setUTCMonth(d.getUTCMonth() - 6)
+  const sejakBulan = d.toISOString().slice(0, 7)
+  const saring = userId ? { user_id: `eq.${userId}` } : {}
+  const [profil, teguran, spOtomatis] = await Promise.all([
+    db(cfg, 'GET', 'profiles', { select: 'id,nama,bagian,jabatan,status', ...(userId ? { id: `eq.${userId}` } : {}), order: 'nama.asc' }),
+    db(cfg, 'GET', 'employee_warnings', {
+      select: 'id,user_id,tingkat,tanggal,berlaku_sampai,alasan,pasal_teks,link_dokumen,sumber,dibatalkan_at,alasan_batal',
+      ...saring, order: 'tanggal.desc,created_at.desc',
+    }),
+    db(cfg, 'GET', 'warning_history', { select: 'user_id,bulan,tipe_sp,alasan', bulan: `gte.${sejakBulan}`, ...saring, order: 'bulan.desc' }),
+  ])
+  const orang = (profil as Baris[]).filter(karyawanDipantau)
+  if (userId && !orang.length) return { ditemukan: false, pesan: 'Karyawan tidak ditemukan, tidak aktif, atau bukan karyawan (Owner/Finance/akun tes).' }
+  const semua = orang.map((p) => {
+    const milik = (teguran as Baris[]).filter((w) => String(w.user_id) === String(p.id))
+    const aktif = milik.filter((w) => !w.dibatalkan_at && String(w.berlaku_sampai) >= hariIni)
+    const top = aktif.reduce((t: Baris | null, w) => (!t || TEGURAN_URUT[String(w.tingkat)] > TEGURAN_URUT[String(t.tingkat)] ? w : t), null)
+    return {
+      user_id: p.id, nama: p.nama, bagian: p.bagian, jabatan: p.jabatan,
+      teguran_aktif_tertinggi: top?.tingkat ?? null, aktif_sampai: top?.berlaku_sampai ?? null,
+      jumlah_aktif: aktif.length, saran_berikutnya: saranTeguran(aktif),
+      riwayat: milik.map((w) => ({
+        id: w.id, tingkat: w.tingkat, tanggal: w.tanggal, berlaku_sampai: w.berlaku_sampai,
+        status: w.dibatalkan_at ? 'DIBATALKAN' : String(w.berlaku_sampai) >= hariIni ? 'AKTIF' : 'SELESAI',
+        alasan: w.alasan, pasal: w.pasal_teks ?? null, link: w.link_dokumen ?? null, oleh_agen: w.sumber === 'AGEN',
+        alasan_batal: w.alasan_batal ?? null,
+      })),
+      sp_otomatis_6_bulan: (spOtomatis as Baris[]).filter((h) => String(h.user_id) === String(p.id))
+        .map((h) => ({ bulan: h.bulan, tingkat: h.tipe_sp, alasan: h.alasan })),
+    }
+  })
+  const karyawan = hanyaAktif ? semua.filter((k) => k.jumlah_aktif > 0) : semua
+  karyawan.sort((a, b) => (TEGURAN_URUT[String(b.teguran_aktif_tertinggi)] ?? -1) - (TEGURAN_URUT[String(a.teguran_aktif_tertinggi)] ?? -1)
+    || String(a.nama).localeCompare(String(b.nama)))
+  return {
+    hari_ini: hariIni, jumlah: karyawan.length, karyawan,
+    keterangan: 'Teguran manual aktif 6 bulan. saran_berikutnya = satu di atas teguran aktif tertinggi (lisan → SP1 → SP2 → SP3). ' +
+      'sp_otomatis_6_bulan = SP otomatis dari keterlambatan (payroll), hanya keterangan. Agen hanya boleh memberi sampai saran_berikutnya.',
+  }
+}
+
+async function beriTeguran(cfg: HubAgenConfig, args: Baris) {
+  const userId = String(args.user_id ?? '').trim()
+  const tingkat = String(args.tingkat ?? '').trim().toUpperCase()
+  const hariIni = hariIniWib(cfg)
+  const tanggal = args.tanggal == null || args.tanggal === '' ? hariIni : String(args.tanggal).trim()
+  const alasan = String(args.alasan ?? '').trim()
+  const link = String(args.link ?? '').trim()
+  if (!UUID.test(userId)) throw new InputError(`user_id harus ID karyawan dari daftar_teguran (diterima: "${args.user_id ?? ''}").`)
+  if (!(tingkat in TEGURAN_URUT)) throw new InputError(`tingkat harus LISAN, SP1, SP2, atau SP3 (diterima: "${args.tingkat ?? ''}").`)
+  if (!tanggalValid(tanggal)) throw new InputError(`tanggal harus YYYY-MM-DD yang valid (diterima: "${tanggal}").`)
+  if (tanggal > hariIni) throw new InputError(`tanggal tidak boleh di masa depan (hari ini ${hariIni}).`)
+  if (alasan.length < 5 || alasan.length > 1000) throw new InputError(`alasan wajib 5–1000 huruf (panjang diterima: ${alasan.length}).`)
+  if (link && !/^https:\/\//i.test(link)) throw new InputError('link harus diawali https:// (tautan Google Drive).')
+  let ruleId: string | null = null
+  if (args.pasal_no != null) {
+    const no = Number(args.pasal_no)
+    if (!Number.isInteger(no) || no < 1) throw new InputError(`pasal_no harus nomor pasal (diterima: "${args.pasal_no}").`)
+    const r: Baris[] = await db(cfg, 'GET', 'rules', { select: 'id,no_urut', no_urut: `eq.${no}` })
+    if (!r.length) throw new InputError(`Pasal ${no} tidak ada di Peraturan Kantor (lihat peraturan_kantor).`)
+    ruleId = String(r[0].id)
+  }
+  const hasil = await db(cfg, 'POST', 'rpc/agen_beri_teguran', {}, {
+    p_agent_kode: AGEN_KODE, p_user_id: userId, p_tingkat: tingkat, p_tanggal: tanggal, p_alasan: alasan,
+    p_rule_id: ruleId, p_link: link || null,
+  })
+  if (!hasil || hasil.success !== true) return { tersimpan: false, pesan: hasil?.msg ?? 'Database tidak mengirim hasil.' }
+  const pesan =
+    `<b>${escapeHtml(hasil.agen || 'Agen HRD (Claude)')}</b> MEMBERI ${escapeHtml(tingkat === 'LISAN' ? 'teguran lisan' : tingkat)}\n` +
+    `${escapeHtml(hasil.nama || '-')} · ${escapeHtml(tanggal)} · berlaku s/d ${escapeHtml(hasil.berlakuSampai || '-')}${link ? ' · ada tautan surat' : ''}\n` +
+    `Alasan: ${escapeHtml(alasan)}` + (hasil.pasal ? `\nPasal: ${escapeHtml(String(hasil.pasal).slice(0, 220))}` : '')
+  const notifikasi = await kirimTelegram(cfg, pesan)
+  return {
+    tersimpan: true, id: hasil.id, nama: hasil.nama ?? null, tingkat, tanggal, berlaku_sampai: hasil.berlakuSampai ?? null,
+    pasal: hasil.pasal ?? null, ada_surat: Boolean(link), atas_nama: hasil.agen, alasan, notifikasi_owner: notifikasi,
+  }
+}
+
 const JALANKAN_TOOL: Record<string, (cfg: HubAgenConfig, args: Baris) => Promise<unknown>> = {
   lembur_menunggu: lemburMenunggu,
   putuskan_lembur: putuskanLembur,
@@ -540,6 +675,8 @@ const JALANKAN_TOOL: Record<string, (cfg: HubAgenConfig, args: Baris) => Promise
   daftar_kontrak: daftarKontrak,
   kelengkapan_akun_baru: kelengkapanAkunBaru,
   simpan_kontrak: simpanKontrak,
+  daftar_teguran: daftarTeguran,
+  beri_teguran: beriTeguran,
 }
 
 // ----------------------------------------------------------------------------

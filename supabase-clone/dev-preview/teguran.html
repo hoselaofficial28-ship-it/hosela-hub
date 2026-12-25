@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pratinjau — Teguran & SP</title>
+<link rel="stylesheet" href="/css/style.css?v=pratinjau">
+<style>
+ /* Pratinjau lokal: DATA CONTOH, tidak tersambung ke Supabase, tidak menyimpan apa pun. */
+ body{background:#f0f4f8}
+ .pv-bar{position:fixed;top:6px;left:6px;right:52px;z-index:300;display:flex;gap:5px;flex-wrap:wrap;align-items:center;font:700 11px/1.2 Arial,sans-serif}
+ .pv-bar b{background:#92400e;color:#fff;padding:6px 8px;border-radius:999px}
+ .pv-bar a{background:#fff7ed;color:#92400e;padding:6px 9px;border-radius:999px;text-decoration:none;border:1px solid #fed7aa}
+ #pv-error{position:fixed;inset:auto 8px 60px 8px;z-index:500;background:#fff1f0;color:#b42318;border:1px solid #fecdca;font:600 12px/1.4 Arial,sans-serif;padding:10px;border-radius:8px;display:none;white-space:pre-wrap}
+ #pv-karyawan{padding:16px}
+</style>
+</head>
+<body>
+<nav class="pv-bar" id="pv-bar"><b>PRATINJAU · DATA CONTOH</b><a href="?">Owner/Finance</a><a href="?karyawan=1">Karyawan</a></nav>
+<div id="layar"></div>
+<div id="pv-karyawan" hidden><div class="screen active" style="position:static"><div class="content"><div id="teguran-saya"></div><div class="empty-state">(tabel kehadiran tampil di sini seperti biasa)</div></div></div></div>
+<div class="toast" id="toast"></div>
+<div id="pv-error"></div>
+<script>
+(async function () {
+ 'use strict';
+ var q = new URLSearchParams(location.search);
+ if (q.get('bersih')) document.getElementById('pv-bar').remove();
+ function tampilError(e) { var box = document.getElementById('pv-error'); box.style.display = 'block'; box.textContent = 'Pratinjau error: ' + (e && e.stack ? e.stack : e); }
+ window.addEventListener('error', function (ev) { tampilError(ev.error || ev.message); });
+ try {
+  var hariIni = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  function geser(n) { var d = new Date(hariIni + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  function enamBulan(iso) { var d = new Date(iso + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + 6); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); }
+  var pasal = [
+   { id: 'p12', no: 12, kategori: 'Kedisiplinan', ringkas: 'Karyawan wajib menjalankan checklist kerja harian sesuai jobdesk.' },
+   { id: 'p31', no: 31, kategori: 'Barang & Gudang', ringkas: 'Kesalahan kirim karena tidak cek ulang dicatat sebagai pelanggaran.' },
+   { id: 'p54', no: 54, kategori: 'Sanksi & Tata Tertib', ringkas: 'Jenjang Sanksi: teguran lisan, SP1 sampai SP2, SP3.' },
+  ];
+  var orang = [
+   { userId: 'c1', nama: 'Contoh Karyawan A', bagian: 'Packing', jabatan: 'Admin Packing 1', riwayat: [
+     { id: 'w1', tingkat: 'SP1', tanggal: geser(-40), berlakuSampai: enamBulan(geser(-40)), aktif: true, alasan: 'Salah kirim 3 paket dalam seminggu tanpa cek ulang.', pasal: 'Pasal 31 (Barang & Gudang): Kesalahan kirim karena tidak cek ulang...', link: 'https://drive.google.com/file/d/contoh-sp1', sumber: 'MANUAL', oleh: 'Sanjaya', dibatalkan: false },
+     { id: 'w0', tingkat: 'LISAN', tanggal: geser(-90), berlakuSampai: enamBulan(geser(-90)), aktif: true, alasan: 'Checklist packing tidak diisi 2 hari.', pasal: 'Pasal 12 (Kedisiplinan): Karyawan wajib menjalankan checklist...', link: null, sumber: 'AGEN', oleh: 'Agen HRD (Claude)', dibatalkan: false }],
+     spOtomatis: [{ bulan: '2026-11', tingkat: 'SP1', alasan: 'Telat 4x' }] },
+   { userId: 'c2', nama: 'Contoh Karyawan B', bagian: 'Live', jabatan: 'Host Live', riwayat: [
+     { id: 'w2', tingkat: 'LISAN', tanggal: geser(-200), berlakuSampai: enamBulan(geser(-200)), aktif: false, alasan: 'Terlambat mulai live 3 kali.', pasal: null, link: null, sumber: 'MANUAL', oleh: 'Desi', dibatalkan: false },
+     { id: 'w3', tingkat: 'SP2', tanggal: geser(-10), berlakuSampai: enamBulan(geser(-10)), aktif: false, alasan: 'Salah input orang.', pasal: null, link: null, sumber: 'MANUAL', oleh: 'Sanjaya', dibatalkan: true, alasanBatal: 'Salah pilih karyawan', dibatalkanOleh: 'Sanjaya' }],
+     spOtomatis: [] },
+   { userId: 'c3', nama: 'Contoh Karyawan C', bagian: 'Ecommerce', jabatan: 'Admin Ecommerce', riwayat: [], spOtomatis: [] },
+  ];
+  var URUT = { LISAN: 0, SP1: 1, SP2: 2, SP3: 3 };
+  function susun() {
+   orang.forEach(function (o) {
+    var max = -1;
+    o.riwayat.forEach(function (w) { w.aktif = !w.dibatalkan && w.berlakuSampai >= hariIni; if (w.aktif) max = Math.max(max, URUT[w.tingkat]); });
+    o.saranBerikut = ['LISAN', 'SP1', 'SP2', 'SP3', 'SP3'][max + 1];
+    o._urut = max;
+   });
+   return { hariIni: hariIni, pasal: pasal, karyawan: orang.slice().sort(function (a, b) { return b._urut - a._urut || a.nama.localeCompare(b.nama); }) };
+  }
+  window.currentUser = q.get('karyawan') ? { id: 'c1', nama: 'Contoh Karyawan A', bagian: 'Packing' } : { id: 'owner', nama: 'Sanjaya', bagian: 'Owner' };
+  window.gasCall = function (aksi, args, ok) {
+   setTimeout(function () {
+    if (aksi === 'getTeguran') return ok({ success: true, data: susun() });
+    if (aksi === 'beriTeguran') {
+     var o = orang.filter(function (x) { return x.userId === args[0]; })[0];
+     var p = pasal.filter(function (x) { return x.id === args[4]; })[0];
+     o.riwayat.unshift({ id: 'baru-' + Date.now(), tingkat: args[1], tanggal: args[2], berlakuSampai: enamBulan(args[2]), alasan: args[3], pasal: p ? 'Pasal ' + p.no + ' (' + p.kategori + '): ' + p.ringkas : null, link: args[5], sumber: 'MANUAL', oleh: 'Sanjaya', dibatalkan: false });
+     return ok({ success: true, id: 'baru', nama: o.nama, tingkat: args[1], berlakuSampai: enamBulan(args[2]) });
+    }
+    if (aksi === 'notifyTeguranTelegram') return ok({ success: true });
+    if (aksi === 'batalTeguran') {
+     orang.forEach(function (o) { o.riwayat.forEach(function (w) { if (w.id === args[0]) { w.dibatalkan = true; w.alasanBatal = args[1]; w.dibatalkanOleh = 'Sanjaya'; } }); });
+     return ok({ success: true });
+    }
+    if (aksi === 'getTeguranSaya') return ok({ success: true, data: orang[0].riwayat.filter(function (w) { return !w.dibatalkan; }).map(function (w) { return { tingkat: w.tingkat, tanggal: w.tanggal, berlakuSampai: w.berlakuSampai, aktif: w.berlakuSampai >= hariIni, alasan: w.alasan, pasal: w.pasal, link: w.link }; }) });
+    ok({ success: false, msg: 'aksi tidak dikenal di pratinjau: ' + aksi });
+   }, 200);
+  };
+  window.showToast = function (m) { var t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); setTimeout(function () { t.classList.remove('show'); }, 2500); };
+  await new Promise(function (ok, gagal) { var s = document.createElement('script'); s.src = '/js/teguran.js?v=pratinjau'; s.onload = ok; s.onerror = function () { gagal(new Error('teguran.js gagal dimuat')); }; document.body.appendChild(s); });
+
+  if (q.get('karyawan')) {
+   document.getElementById('pv-karyawan').hidden = false;
+   loadTeguranSaya();
+   return;
+  }
+  var html = await fetch('/index.html').then(function (r) { return r.text(); });
+  var a = html.indexOf('<div class="screen" id="s-teguran">');
+  var b = html.indexOf('<!-- KONTRAK KARYAWAN (Owner & Finance) -->', a);
+  if (a < 0 || b < 0) throw new Error('Layar s-teguran tidak ketemu di index.html');
+  document.getElementById('layar').innerHTML = html.slice(a, b);
+  document.getElementById('s-teguran').classList.add('active');
+  loadTeguran();
+  if (q.get('form')) setTimeout(function () { bukaFormTeguran('c1'); }, 400);
+ } catch (e) { tampilError(e); }
+})();
+</script>
+</body>
+</html>

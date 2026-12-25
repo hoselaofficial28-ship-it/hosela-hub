@@ -22,6 +22,11 @@ verify_jwt = false
 # Ini menghindari perbedaan metode validasi JWT gateway antar versi Supabase.
 verify_jwt = false
 
+[functions.notify-teguran]
+# Notifikasi Telegram teguran/SP baru. JWT pengguna diverifikasi lagi di dalam function
+# (hanya Owner/Finance), sama seperti notify-attendance-telegram.
+verify_jwt = false
+
 [functions.notif-agen-ko]
 # Relay notifikasi agen keuangan -> Telegram Ko. MCP Profit/Finance/Gudang mengirim
 # kunci sumber masing-masing (Authorization: Bearer <NOTIF_AGEN_KEY_*>), bukan JWT

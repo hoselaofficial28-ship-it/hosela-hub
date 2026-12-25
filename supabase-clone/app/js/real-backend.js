@@ -817,6 +817,41 @@
       return { success: true, data: r.data || [] };
     },
 
+    // Teguran & SP manual (migrasi 080). Owner/Finance; karyawan hanya getTeguranSaya.
+    getTeguran: async function () {
+      var r = await window.sb.rpc('get_teguran');
+      if (r.error) return { success: false, msg: r.error.message };
+      return { success: true, data: r.data || { karyawan: [], pasal: [] } };
+    },
+
+    // args: [userId, tingkat, tanggal, alasan, ruleId|null, link|null]
+    beriTeguran: async function (args) {
+      var r = await window.sb.rpc('beri_teguran', {
+        p_user_id: args[0], p_tingkat: args[1], p_tanggal: args[2], p_alasan: args[3],
+        p_rule_id: args[4] || null, p_link: args[5] || null
+      });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+
+    batalTeguran: async function (args) {
+      var r = await window.sb.rpc('batal_teguran', { p_id: args[0], p_alasan: args[1] });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+
+    getTeguranSaya: async function () {
+      var r = await window.sb.rpc('get_teguran_saya');
+      if (r.error) return { success: false, msg: r.error.message };
+      return { success: true, data: r.data || [] };
+    },
+
+    notifyTeguranTelegram: async function (args) {
+      var r = await window.sb.functions.invoke('notify-teguran', { body: { id: args[0] } });
+      if (r.error) return { success: false, msg: await edgeFunctionErrorMessage(r.error, 'Notifikasi Telegram teguran gagal dikirim') };
+      return r.data || { success: false, msg: 'Tidak ada balasan dari layanan Telegram' };
+    },
+
     // Kontrak & masa training (migrasi 079). RPC menolak selain Owner/Finance.
     getKontrakKaryawan: async function () {
       var r = await window.sb.rpc('get_kontrak_karyawan');

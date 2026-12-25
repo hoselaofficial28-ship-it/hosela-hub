@@ -62,6 +62,27 @@ const rules = [
   { id: U(94), no_urut: 0, kategori: 'DOKUMEN PERATURAN', isi: ' https://drive.google.com/file/d/contoh ', updated_at: '2026-11-01T01:00:00Z' },
 ];
 let agenAktif = true;
+// Teguran manual (migrasi 080) dan SP otomatis (warning_history). "Hari ini" uji teguran = 2026-12-25 WIB.
+let teguranRows = [];
+function resetTeguran() {
+  teguranRows = [
+    { id: Q(71), user_id: U(1), tingkat: 'LISAN', tanggal: '2026-09-01', berlaku_sampai: '2027-02-28', alasan: 'Checklist kosong', pasal_teks: null, link_dokumen: null, sumber: 'MANUAL', dibatalkan_at: null, alasan_batal: null, created_at: '2026-09-01T01:00:00Z' },
+    { id: Q(72), user_id: U(1), tingkat: 'SP2', tanggal: '2026-12-20', berlaku_sampai: '2027-06-19', alasan: 'Salah input', pasal_teks: null, link_dokumen: null, sumber: 'MANUAL', dibatalkan_at: '2026-12-21T01:00:00Z', alasan_batal: 'Salah pilih orang', created_at: '2026-12-20T01:00:00Z' },
+    { id: Q(73), user_id: U(2), tingkat: 'SP1', tanggal: '2026-05-01', berlaku_sampai: '2026-10-31', alasan: 'Sudah lewat', pasal_teks: null, link_dokumen: null, sumber: 'MANUAL', dibatalkan_at: null, alasan_batal: null, created_at: '2026-05-01T01:00:00Z' },
+    { id: Q(74), user_id: JAYA, tingkat: 'SP3', tanggal: '2026-12-01', berlaku_sampai: '2027-05-31', alasan: 'Akun tes', pasal_teks: null, link_dokumen: null, sumber: 'MANUAL', dibatalkan_at: null, alasan_batal: null, created_at: '2026-12-01T01:00:00Z' },
+  ];
+}
+resetTeguran();
+const warningHistory = [
+  { user_id: U(1), bulan: '2026-11', tipe_sp: 'SP1', alasan: 'Telat 4x' },
+  { user_id: U(1), bulan: '2026-03', tipe_sp: 'SP2', alasan: 'Lama, di luar 6 bulan' },
+];
+const URUT_T = { LISAN: 0, SP1: 1, SP2: 2, SP3: 3 };
+function saranPalsu(userId) {
+  const aktif = teguranRows.filter((w) => w.user_id === userId && !w.dibatalkan_at && w.berlaku_sampai >= '2026-12-25');
+  const max = aktif.reduce((m, w) => Math.max(m, URUT_T[w.tingkat]), -1);
+  return ['LISAN', 'SP1', 'SP2', 'SP3'][Math.min(max + 1, 3)];
+}
 
 // ---------------------------------------------------------------- PostgREST palsu
 const panggilan = [];
@@ -95,6 +116,23 @@ async function fetchPalsu(url, init = {}) {
   assert.equal(init.headers.apikey, SERVICE_KEY);
   const sumber = u.pathname.replace('/rest/v1/', '');
   panggilan.push({ method: init.method, sumber, body: init.body });
+  if (init.method === 'POST' && sumber === 'rpc/agen_beri_teguran') {
+    const b = JSON.parse(init.body);
+    const gagal = (code, message) => Response.json({ code, message, details: null, hint: null }, { status: 400 });
+    if (b.p_agent_kode !== 'AGEN_HRD') return gagal('42501', `Agen "${b.p_agent_kode}" tidak terdaftar`);
+    if (!agenAktif) return gagal('42501', 'Akses Agen HRD (Claude) sudah dicabut Owner');
+    const orang = profiles.find((x) => x.id === b.p_user_id && x.status === 'AKTIF' && !['Owner', 'Finance'].includes(x.bagian));
+    if (!orang) return Response.json({ success: false, msg: 'Karyawan tidak ditemukan atau tidak aktif' });
+    const saran = saranPalsu(b.p_user_id);
+    if (URUT_T[b.p_tingkat] > URUT_T[saran]) {
+      return Response.json({ success: false, msg: `Agen hanya boleh memberi sampai tingkat yang disarankan sistem (${saran}). Tingkat lebih tinggi diputuskan Owner/Finance di aplikasi.` });
+    }
+    const r = rules.find((x) => x.id === b.p_rule_id);
+    const pasal = r ? `Pasal ${r.no_urut} (${r.kategori}): ${r.isi}` : null;
+    const id = Q(80 + teguranRows.length);
+    teguranRows.push({ id, user_id: b.p_user_id, tingkat: b.p_tingkat, tanggal: b.p_tanggal, berlaku_sampai: '2027-06-24', alasan: b.p_alasan, pasal_teks: pasal, link_dokumen: b.p_link, sumber: 'AGEN', dibatalkan_at: null, alasan_batal: null, created_at: '2026-12-25T05:00:00Z' });
+    return Response.json({ success: true, id, nama: orang.nama, agen: 'Agen HRD (Claude)', tingkat: b.p_tingkat, tanggal: b.p_tanggal, berlakuSampai: '2027-06-24', pasal });
+  }
   if (init.method === 'POST' && sumber === 'rpc/agen_simpan_kontrak') {
     const b = JSON.parse(init.body);
     const gagal = (code, message) => Response.json({ code, message, details: null, hint: null }, { status: 400 });
@@ -137,7 +175,7 @@ async function fetchPalsu(url, init = {}) {
       ? [{ shift_name: 'Shift Siang', jam_masuk: '14:00:00', jam_pulang: '22:00:00' }]
       : [{ shift_name: 'Shift Pagi', jam_masuk: '08:00:00', jam_pulang: '18:00:00' }]);
   }
-  const tabel = { overtime_requests: overtime, profiles, attendance_events: events, payroll_runs: payrollRuns, rules, employee_contracts: kontrak, employee_shift_assignments: shiftAssign, jobdesks: jobdeskRows }[sumber];
+  const tabel = { overtime_requests: overtime, profiles, attendance_events: events, payroll_runs: payrollRuns, rules, employee_contracts: kontrak, employee_shift_assignments: shiftAssign, jobdesks: jobdeskRows, employee_warnings: teguranRows, warning_history: warningHistory }[sumber];
   assert.ok(tabel, `sumber tak dikenal di test: ${sumber}`);
   if (sumber === 'profiles' && (u.searchParams.get('select') || '').includes('gaji_bulanan')) {
     assert.ok(u.searchParams.get('created_at'), 'gaji_bulanan hanya dibaca untuk cek akun baru');
@@ -186,10 +224,10 @@ const ini = await kirim({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {
 assert.equal(ini.json.result.serverInfo.name, 'hosela-hub-agen');
 assert.match(ini.json.result.instructions, /Tidak bisa mengubah nominal gaji, menerbitkan slip, atau menghapus data/);
 const tools = (await kirim({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json.result.tools;
-assert.deepEqual(tools.map((t) => t.name), ['lembur_menunggu', 'putuskan_lembur', 'peraturan_kantor', 'daftar_kontrak', 'kelengkapan_akun_baru', 'simpan_kontrak']);
-assert.deepEqual(tools.map((t) => t.annotations.readOnlyHint), [true, false, true, true, true, false]);
+assert.deepEqual(tools.map((t) => t.name), ['lembur_menunggu', 'putuskan_lembur', 'peraturan_kantor', 'daftar_kontrak', 'kelengkapan_akun_baru', 'simpan_kontrak', 'daftar_teguran', 'beri_teguran']);
+assert.deepEqual(tools.map((t) => t.annotations.readOnlyHint), [true, false, true, true, true, false, true, false]);
 assert.ok(tools.every((t) => t.annotations.destructiveHint === false));
-assert.equal(ini.json.result.serverInfo.version, '0.3.1');
+assert.equal(ini.json.result.serverInfo.version, '0.4.0');
 
 // ---------------------------------------------------------------- peraturan_kantor (baca saja)
 {
@@ -360,9 +398,66 @@ assert.match(tanpaTelegram.notifikasi_owner, /^TIDAK TERKIRIM: TELEGRAM_BOT_TOKE
   resetKontrak();
 }
 
+// ---------------------------------------------------------------- teguran & SP
+{
+  const ht = buatHandler({ now: () => new Date('2026-12-25T05:00:00Z') }); // 25 Des 12.00 WIB
+  const dt = isi(await tool('daftar_teguran', {}, { h: ht }));
+  assert.equal(dt.hari_ini, '2026-12-25');
+  assert.deepEqual(dt.karyawan.map((k) => [k.nama, k.teguran_aktif_tertinggi, k.saran_berikutnya, k.jumlah_aktif]), [['Uji Dimas', 'LISAN', 'SP1', 1]],
+    'hanya yang punya teguran aktif; SP2 dibatalkan & SP1 kedaluwarsa tidak dihitung; Jaya (akun tes) tidak ikut');
+  const dimas = dt.karyawan[0];
+  assert.deepEqual(dimas.riwayat.map((w) => [w.tingkat, w.status]), [['SP2', 'DIBATALKAN'], ['LISAN', 'AKTIF']]);
+  assert.deepEqual(dimas.sp_otomatis_6_bulan, [{ bulan: '2026-11', tingkat: 'SP1', alasan: 'Telat 4x' }], 'SP otomatis hanya 6 bulan terakhir, sebagai keterangan');
+  const semuaT = isi(await tool('daftar_teguran', { hanya_aktif: false }, { h: ht }));
+  assert.deepEqual(semuaT.karyawan.map((k) => [k.nama, k.saran_berikutnya]), [['Uji Dimas', 'SP1'], ['Uji <Rina>', 'LISAN'], ['Uji Baru', 'LISAN']]);
+  const satu = isi(await tool('daftar_teguran', { user_id: U(2) }, { h: ht }));
+  assert.deepEqual([satu.jumlah, satu.karyawan[0].riwayat[0].status], [1, 'SELESAI']);
+  assert.equal(isi(await tool('daftar_teguran', { user_id: U(3) }, { h: ht })).ditemukan, false, 'Owner tidak bisa ditegur lewat agen');
+
+  // beri_teguran: validasi sebelum menyentuh database
+  const nPostT = panggilan.filter((p) => p.method === 'POST').length;
+  for (const [args, pola] of [
+    [{ user_id: 'x', tingkat: 'SP1', alasan: 'Tidak cek ulang resi' }, /user_id harus/],
+    [{ user_id: U(1), tingkat: 'SP4', alasan: 'Tidak cek ulang resi' }, /LISAN, SP1, SP2, atau SP3/],
+    [{ user_id: U(1), tingkat: 'SP1', tanggal: '2026-12-26', alasan: 'Tidak cek ulang resi' }, /masa depan/],
+    [{ user_id: U(1), tingkat: 'SP1', alasan: 'ok' }, /alasan wajib/],
+    [{ user_id: U(1), tingkat: 'SP1', alasan: 'Tidak cek ulang resi', link: 'drive.google.com/x' }, /https:\/\//],
+    [{ user_id: U(1), tingkat: 'SP1', alasan: 'Tidak cek ulang resi', pasal_no: 99 }, /Pasal 99 tidak ada/],
+    [{ user_id: U(1), tingkat: 'SP1', alasan: 'Tidak cek ulang resi', gaji: 0 }, /Parameter tidak dikenal: gaji/],
+  ]) {
+    const r = await tool('beri_teguran', args, { h: ht });
+    assert.equal(r.isError, true, JSON.stringify(args));
+    assert.match(r.content[0].text, pola);
+  }
+  assert.equal(panggilan.filter((p) => p.method === 'POST').length, nPostT, 'input salah tidak pernah sampai ke database');
+
+  // Melompati jenjang ditolak database (saran Dimas = SP1)
+  const lompat = isi(await tool('beri_teguran', { user_id: U(1), tingkat: 'SP3', alasan: 'Langsung SP3 saja' }, { h: ht }));
+  assert.equal(lompat.tersimpan, false);
+  assert.match(lompat.pesan, /sampai tingkat yang disarankan sistem \(SP1\)/);
+
+  telegram = [];
+  const beri = isi(await tool('beri_teguran', { user_id: U(1), tingkat: 'sp1', alasan: 'Tidak cek ulang <resi>', pasal_no: 3, link: 'https://drive.google.com/file/d/sp1-dimas' }, { h: ht }));
+  assert.deepEqual({ t: beri.tersimpan, nama: beri.nama, tingkat: beri.tingkat, tanggal: beri.tanggal, s: beri.berlaku_sampai, oleh: beri.atas_nama, notif: beri.notifikasi_owner },
+    { t: true, nama: 'Uji Dimas', tingkat: 'SP1', tanggal: '2026-12-25', s: '2027-06-24', oleh: 'Agen HRD (Claude)', notif: 'TERKIRIM' });
+  const kirimT = panggilan.filter((p) => p.method === 'POST').at(-1);
+  assert.deepEqual(JSON.parse(kirimT.body), { p_agent_kode: 'AGEN_HRD', p_user_id: U(1), p_tingkat: 'SP1', p_tanggal: '2026-12-25', p_alasan: 'Tidak cek ulang <resi>', p_rule_id: U(91), p_link: 'https://drive.google.com/file/d/sp1-dimas' });
+  assert.equal(telegram.length, 1);
+  assert.equal(telegram[0].text, '<b>Agen HRD (Claude)</b> MEMBERI SP1\nUji Dimas · 2026-12-25 · berlaku s/d 2027-06-24 · ada tautan surat\nAlasan: Tidak cek ulang &lt;resi&gt;\nPasal: Pasal 3 (Sikap &amp; Perilaku): Dilarang &lt;berkata kasar&gt;.');
+  assert.doesNotMatch(telegram[0].text, /drive\.google\.com/, 'tautan surat tidak dikirim ke Telegram');
+  assert.equal(isi(await tool('daftar_teguran', { user_id: U(1) }, { h: ht })).karyawan[0].saran_berikutnya, 'SP2', 'saran naik setelah SP1');
+
+  agenAktif = false;
+  const dicabutT = await tool('beri_teguran', { user_id: U(2), tingkat: 'LISAN', alasan: 'Terlambat mulai live' }, { h: ht });
+  agenAktif = true;
+  assert.equal(dicabutT.isError, true);
+  assert.match(dicabutT.content[0].text, /sudah dicabut Owner/);
+  resetTeguran();
+}
+
 // ---------------------------------------------------------------- jaminan akses
 const tulis = panggilan.filter((p) => p.method !== 'GET');
-assert.ok(tulis.every((p) => p.method === 'POST' && ['rpc/agen_putuskan_lembur', 'rpc/agen_simpan_kontrak'].includes(p.sumber)), 'tulis hanya lewat fungsi khusus agen');
+assert.ok(tulis.every((p) => p.method === 'POST' && ['rpc/agen_putuskan_lembur', 'rpc/agen_simpan_kontrak', 'rpc/agen_beri_teguran'].includes(p.sumber)), 'tulis hanya lewat fungsi khusus agen');
 assert.ok(panggilan.every((p) => p.method === 'GET' || p.method === 'POST'));
 
 // ---------------------------------------------------------------- pemeriksaan statis
@@ -371,7 +466,10 @@ const indexSrc = fs.readFileSync(new URL('../supabase/functions/hosela-hub-agen/
 const config = fs.readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8');
 const sql = fs.readFileSync(new URL('../supabase/migrations/20261225000078_agen_hrd.sql', import.meta.url), 'utf8');
 const mcpBacaSaja = fs.readFileSync(new URL('../supabase/functions/hosela-hub-mcp/mcp.ts', import.meta.url), 'utf8');
-assert.match(src, /const SUMBER_TULIS = new Set\(\['rpc\/agen_putuskan_lembur', 'rpc\/agen_simpan_kontrak'\]\)/, 'tulis hanya lewat fungsi khusus agen');
+assert.match(src, /const SUMBER_TULIS = new Set\(\['rpc\/agen_putuskan_lembur', 'rpc\/agen_simpan_kontrak', 'rpc\/agen_beri_teguran'\]\)/, 'tulis hanya lewat fungsi khusus agen');
+// Migrasi 080: agen tidak boleh melompati jenjang (dijaga di database, bukan hanya di connector).
+const sqlT = fs.readFileSync(new URL('../supabase/migrations/20261226000080_teguran_sp.sql', import.meta.url), 'utf8');
+assert.match(sqlT, /if public\.teguran_urutan\(p_tingkat\) > public\.teguran_urutan\(v_saran\) then/);
 assert.doesNotMatch(src, /'(PATCH|PUT|DELETE)'/);
 assert.doesNotMatch(src, /^\s*import /m, 'agen.ts tanpa dependency');
 assert.doesNotMatch(src + indexSrc, /eyJ[A-Za-z0-9_-]{20,}|sb_secret_|sbp_[A-Za-z0-9]{10,}/, 'tidak ada kunci asli di kode');
@@ -419,4 +517,4 @@ for (const baris of [
   assert.ok(owner.includes(baris) && sql.includes(baris), `efek berbeda dengan keputusan Owner: ${baris}`);
 }
 
-console.log('MCP Agen HRD (tindakan terbatas): autentikasi, 6 tool (peraturan, lembur, kontrak, akun baru), validasi, Telegram, jaminan satu jalur tulis, migrasi: ok');
+console.log('MCP Agen HRD (tindakan terbatas): autentikasi, 8 tool (peraturan, lembur, kontrak, akun baru, teguran), validasi, Telegram, jaminan satu jalur tulis, migrasi: ok');
