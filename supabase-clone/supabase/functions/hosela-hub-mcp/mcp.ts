@@ -1,0 +1,548 @@
+// ============================================================================
+// Hosela Hub — MCP server BACA SAJA untuk custom connector Claude.
+// ============================================================================
+// Modul ini sengaja TANPA import/dependency: hanya memakai API standar web
+// (fetch, Request, Response, crypto.subtle, URLSearchParams) supaya kodenya
+// jalan sama persis di Supabase Edge Functions (Deno) dan di Node 24 untuk
+// test lokal (tests/hosela-hub-mcp.test.mjs).
+//
+// Protokol: MCP "Streamable HTTP" tanpa sesi (stateless). Klien mengirim
+// JSON-RPC lewat POST, server menjawab application/json.
+//
+// Keamanan (data gaji/absensi sensitif):
+// 1. Setiap request wajib membawa header `Authorization: Bearer <kunci>`.
+//    Kunci disimpan sebagai Supabase Secret `HOSELA_HUB_MCP_KEY` — TIDAK
+//    pernah ditulis di kode atau commit. Kunci server kosong/terlalu pendek
+//    = semua request ditolak (gagal tertutup).
+// 2. Baca saja: satu-satunya akses database adalah `bacaRest()`, yang selalu
+//    memakai method GET ke daftar sumber yang diizinkan. PostgREST
+//    menjalankan GET di transaksi READ ONLY, jadi database menolak penulisan
+//    walaupun ada bug di file ini.
+// 3. Tidak ada tool yang mengubah, menambah, atau menghapus data.
+// ============================================================================
+
+export type HubMcpConfig = {
+  /** Kunci rahasia yang harus dikirim Claude (Supabase Secret HOSELA_HUB_MCP_KEY). */
+  accessKey: string
+  /** URL project Supabase (otomatis tersedia di Edge Function: SUPABASE_URL). */
+  supabaseUrl: string
+  /** Kunci server Supabase (otomatis tersedia: SUPABASE_SERVICE_ROLE_KEY). Tidak pernah dikirim ke Claude. */
+  serviceKey: string
+  /** Hanya untuk test: pengganti fetch ke database. */
+  fetchImpl?: (input: string, init: RequestInit) => Promise<Response>
+  /** Hanya untuk test: jam sekarang. */
+  now?: () => Date
+}
+
+type Baris = Record<string, any>
+
+const SERVER_INFO = { name: 'hosela-hub-mcp', title: 'Hosela Hub (baca saja)', version: '0.1.0' }
+const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
+const DEFAULT_PROTOCOL_VERSION = '2025-06-18'
+const PANJANG_KUNCI_MINIMUM = 32
+const BATAS_BODY_BYTE = 64 * 1024
+const BATAS_WAKTU_DB_MS = 15000
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000 // Asia/Jakarta, tanpa daylight saving
+const NAMA_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu']
+
+// Satu-satunya sumber data yang boleh dibaca server ini. Menambah sumber baru
+// = keputusan sadar (misalnya nanti untuk tool payroll), bukan kebetulan.
+const SUMBER_DIIZINKAN = new Set([
+  'profiles',
+  'attendance_events',
+  'attendance_details',
+  'attendance_anomalies',
+  'leave_requests',
+  'holidays',
+  'rpc/get_jadwal_karyawan', // fungsi STABLE: resolver shift yang sama dengan aplikasi
+])
+
+const PETUNJUK_SERVER = [
+  'Server ini hanya MEMBACA data Hosela Hub (absensi karyawan). Tidak ada tool untuk mengubah data.',
+  'Tanggal dan jam memakai WIB (Asia/Jakarta). Format tanggal: YYYY-MM-DD.',
+  'Status absensi mengikuti logika Kalender Absensi di aplikasi Hosela Hub.',
+].join(' ')
+
+const ANOTASI_BACA_SAJA = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+
+const TOOLS = [
+  {
+    name: 'daftar_karyawan',
+    title: 'Daftar karyawan',
+    description:
+      'Daftar karyawan Hosela Hub: id, nama, bagian, jabatan, status akun, tanggal mulai kerja. ' +
+      'Tidak memuat gaji, email, atau kata sandi. Baca saja.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        status: {
+          type: 'string',
+          enum: ['AKTIF', 'NONAKTIF', 'SEMUA'],
+          description: 'Filter status akun. Bawaan: AKTIF.',
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { title: 'Daftar karyawan', ...ANOTASI_BACA_SAJA },
+  },
+  {
+    name: 'rekap_absensi_harian',
+    title: 'Rekap absensi per tanggal',
+    description:
+      'Rekap absensi satu tanggal untuk semua karyawan aktif (tanpa Owner/Finance): jam masuk & pulang, ' +
+      'shift & jadwal, menit telat, lembur, izin/sakit disetujui, tap anomali/ditolak, dan status ' +
+      '(Hadir lengkap, Belum pulang, Telat, Izin/Sakit disetujui, Absen, dll.) dengan logika yang sama ' +
+      'seperti Kalender Absensi di aplikasi. Baca saja.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tanggal: {
+          type: 'string',
+          pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+          description: 'Tanggal format YYYY-MM-DD (WIB), contoh 2026-12-24. Kosongkan untuk hari ini (WIB).',
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { title: 'Rekap absensi per tanggal', ...ANOTASI_BACA_SAJA },
+  },
+]
+
+// ----------------------------------------------------------------------------
+// Utilitas kecil
+// ----------------------------------------------------------------------------
+
+class InputError extends Error {}
+
+function pesanError(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+function tanggalWib(d: Date): string {
+  return new Date(d.getTime() + WIB_OFFSET_MS).toISOString().slice(0, 10)
+}
+
+function tanggalValid(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
+  const [y, m, d] = s.split('-').map(Number)
+  const t = new Date(Date.UTC(y, m - 1, d))
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d
+}
+
+function hariKe(tanggal: string): number {
+  const [y, m, d] = tanggal.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() // 0 = Minggu
+}
+
+// Sama dengan attendanceTime() di app/js/real-backend.js.
+function jamTeks(value: unknown): string {
+  return value ? String(value).substring(0, 8) : ''
+}
+
+// Sama dengan attendanceMinutes() di app/js/real-backend.js.
+function jamKeMenit(value: unknown): number | null {
+  const m = String(value || '').match(/^(\d{1,2}):(\d{2})/)
+  return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null
+}
+
+async function sha256(teks: string): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(teks)))
+}
+
+// Bandingkan kunci tanpa bocor lewat waktu respons (constant-time atas hash).
+async function kunciCocok(dikirim: string, seharusnya: string): Promise<boolean> {
+  const [a, b] = await Promise.all([sha256(dikirim), sha256(seharusnya)])
+  let beda = 0
+  for (let i = 0; i < a.length; i++) beda |= a[i] ^ b[i]
+  return beda === 0
+}
+
+// ----------------------------------------------------------------------------
+// Akses database: HANYA GET (baca saja)
+// ----------------------------------------------------------------------------
+
+async function bacaRest(cfg: HubMcpConfig, sumber: string, params: Record<string, string>): Promise<Baris[]> {
+  if (!SUMBER_DIIZINKAN.has(sumber)) {
+    throw new Error(`Sumber data "${sumber}" tidak diizinkan untuk server baca-saja ini.`)
+  }
+  const query = new URLSearchParams(params).toString()
+  const dipakai = `${sumber}?${decodeURIComponent(query)}` // untuk pesan error (tanpa kunci)
+  const url = `${cfg.supabaseUrl.replace(/\/+$/, '')}/rest/v1/${sumber}?${query}`
+  const ambil = cfg.fetchImpl ?? ((input: string, init: RequestInit) => fetch(input, init))
+  let res: Response
+  try {
+    res = await ambil(url, {
+      method: 'GET',
+      headers: {
+        apikey: cfg.serviceKey,
+        Authorization: `Bearer ${cfg.serviceKey}`,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(BATAS_WAKTU_DB_MS),
+    })
+  } catch (err) {
+    throw new Error(`Gagal menghubungi database saat membaca ${dipakai}: ${pesanError(err)}`)
+  }
+  const teks = await res.text()
+  if (!res.ok) {
+    let detail = teks.slice(0, 500)
+    try {
+      const j = JSON.parse(teks)
+      detail = [j.message, j.details, j.hint, j.code ? `kode ${j.code}` : ''].filter(Boolean).join(' | ') || detail
+    } catch {
+      // bukan JSON: tampilkan teks asli apa adanya
+    }
+    throw new Error(`Database menolak baca ${dipakai} (HTTP ${res.status}): ${detail}`)
+  }
+  let data: unknown
+  try {
+    data = JSON.parse(teks)
+  } catch {
+    throw new Error(`Jawaban database untuk ${dipakai} bukan JSON: ${teks.slice(0, 200)}`)
+  }
+  if (!Array.isArray(data)) throw new Error(`Jawaban database untuk ${dipakai} bukan daftar baris.`)
+  return data as Baris[]
+}
+
+// Frontend punya cadangan yang sama: kalau kolom tgl_masuk belum ada, data
+// tetap terbaca tanpa kolom itu (lihat profilesForMatrix di real-backend.js).
+async function bacaProfil(cfg: HubMcpConfig, params: Record<string, string>): Promise<Baris[]> {
+  try {
+    return await bacaRest(cfg, 'profiles', params)
+  } catch (err) {
+    if (!/tgl_masuk/i.test(pesanError(err))) throw err
+    const kolom = params.select.split(',').filter((k) => k !== 'tgl_masuk').join(',')
+    return await bacaRest(cfg, 'profiles', { ...params, select: kolom })
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Tool 1: daftar_karyawan
+// ----------------------------------------------------------------------------
+
+async function daftarKaryawan(cfg: HubMcpConfig, args: Baris) {
+  const status = args.status == null || args.status === '' ? 'AKTIF' : String(args.status).trim().toUpperCase()
+  if (!['AKTIF', 'NONAKTIF', 'SEMUA'].includes(status)) {
+    throw new InputError(`status harus AKTIF, NONAKTIF, atau SEMUA (diterima: "${args.status}").`)
+  }
+  const params: Record<string, string> = {
+    select: 'id,nama,bagian,jabatan,status,tgl_masuk,nonaktif_at',
+    order: 'nama.asc',
+  }
+  if (status !== 'SEMUA') params.status = `eq.${status}`
+  const rows = await bacaProfil(cfg, params)
+  const karyawan = rows.map((r) => ({
+    id: r.id,
+    nama: r.nama,
+    bagian: r.bagian,
+    jabatan: r.jabatan,
+    status: r.status,
+    tgl_masuk: r.tgl_masuk || null,
+    nonaktif_sejak: r.nonaktif_at ? tanggalWib(new Date(r.nonaktif_at)) : null,
+  }))
+  return { filter_status: status, jumlah: karyawan.length, karyawan }
+}
+
+// ----------------------------------------------------------------------------
+// Tool 2: rekap_absensi_harian
+// Port satu-tanggal dari buildAttendanceMatrix() (app/js/real-backend.js) dan
+// rowStatus() di renderAttendanceLiveDetailHtml() (app/js/app.js). Urutan
+// pemrosesan dan aturannya sengaja disalin persis, jangan "diperbaiki".
+// ----------------------------------------------------------------------------
+
+type Sel = {
+  masuk: string
+  pulang: string
+  absen: boolean
+  telat: boolean
+  izinTelat: boolean
+  lembur: boolean
+  anomali: boolean
+  anomaliTipe: string
+  rejected: boolean
+  tapDitolak: number
+  leaveApproved: string
+  leaveApprovedReason: string
+}
+
+function selKosong(): Sel {
+  return {
+    masuk: '', pulang: '', absen: false, telat: false, izinTelat: false, lembur: false,
+    anomali: false, anomaliTipe: '', rejected: false, tapDitolak: 0, leaveApproved: '', leaveApprovedReason: '',
+  }
+}
+
+// Sama dengan attendanceDayIsLate() di app/js/app.js.
+function selTelat(sel: Sel, jadwalMasuk: string, minggu: boolean): boolean {
+  if (sel.izinTelat) return false
+  if (sel.telat) return true
+  if (!sel.masuk || minggu) return false
+  const aktual = jamKeMenit(sel.masuk)
+  const jadwal = jamKeMenit(jadwalMasuk || '08:00')
+  return aktual !== null && jadwal !== null && aktual > jadwal
+}
+
+// Sama dengan rowStatus() di renderAttendanceLiveDetailHtml() (app/js/app.js);
+// label kosong di aplikasi = "Belum ada data" (judul sel kosong di kalender).
+function labelStatus(sel: Sel, jadwalMasuk: string, minggu: boolean): string {
+  const adaTap = !!(sel.masuk || sel.pulang)
+  if (sel.leaveApproved && !adaTap) return sel.leaveApproved === 'SAKIT' ? 'Sakit disetujui' : 'Izin disetujui'
+  if (sel.anomali && !adaTap) return 'Tap anomali'
+  if (sel.rejected && !adaTap) return 'Ditolak'
+  if (sel.absen && !adaTap) return 'Absen'
+  if (sel.izinTelat) return 'Izin datang terlambat'
+  if (selTelat(sel, jadwalMasuk, minggu)) return sel.lembur ? 'Telat dan lembur' : 'Telat'
+  if (sel.lembur) return 'Lembur'
+  if (sel.masuk && sel.pulang) return 'Hadir lengkap'
+  if (sel.masuk) return 'Belum pulang'
+  if (sel.pulang) return 'Tanpa masuk'
+  return 'Belum ada data'
+}
+
+async function rekapAbsensiHarian(cfg: HubMcpConfig, args: Baris) {
+  const now = cfg.now ? cfg.now() : new Date()
+  const tanggal = args.tanggal == null || args.tanggal === '' ? tanggalWib(now) : String(args.tanggal).trim()
+  if (!tanggalValid(tanggal)) {
+    throw new InputError(`tanggal harus format YYYY-MM-DD yang benar, contoh 2026-12-24 (diterima: "${args.tanggal}").`)
+  }
+  const minggu = hariKe(tanggal) === 0
+  const padaTanggal = `eq.${tanggal}`
+
+  const [profil, events, details, anomalies, izin, libur] = await Promise.all([
+    bacaProfil(cfg, {
+      select: 'id,nama,bagian,jabatan,tgl_masuk',
+      status: 'eq.AKTIF',
+      bagian: 'not.in.(Owner,Finance)',
+      order: 'nama.asc',
+    }),
+    bacaRest(cfg, 'attendance_events', {
+      select: 'id,user_id,tanggal,jam,tipe,status,source,catatan',
+      tanggal: padaTanggal,
+      order: 'created_at.asc',
+    }),
+    bacaRest(cfg, 'attendance_details', { select: 'id,user_id,tanggal,waktu,tipe,keterangan', tanggal: padaTanggal }),
+    bacaRest(cfg, 'attendance_anomalies', { select: 'id,user_id,tanggal,tipe,status', tanggal: padaTanggal, status: 'eq.MENUNGGU' }),
+    bacaRest(cfg, 'leave_requests', { select: 'user_id,tanggal,jenis,keterangan,status', tanggal: padaTanggal, status: 'eq.DISETUJUI' }),
+    bacaRest(cfg, 'holidays', { select: 'tanggal,nama,difasilitasi', tanggal: padaTanggal }),
+  ])
+
+  // Jadwal efektif per karyawan memakai fungsi database yang sama dengan aplikasi.
+  const jadwalList = await Promise.all(
+    profil.map((p) => bacaRest(cfg, 'rpc/get_jadwal_karyawan', { p_user_id: String(p.id), p_tanggal: tanggal })),
+  )
+
+  const sel = new Map<string, Sel>()
+  for (const p of profil) sel.set(p.id, selKosong())
+  const ambilSel = (userId: unknown) => sel.get(String(userId))
+
+  for (const row of details) {
+    const s = ambilSel(row.user_id)
+    if (!s) continue
+    if (row.tipe === 'ABSEN') s.absen = true
+    else if (row.tipe === 'TELAT') s.telat = true
+    else if (row.tipe === 'IZIN_TELAT') s.izinTelat = true
+    else if (row.tipe === 'LEMBUR_PULANG' || row.tipe === 'LEMBUR_MINGGU' || row.tipe === 'LEMBUR_LIBUR') s.lembur = true
+  }
+  for (const row of anomalies) {
+    const s = ambilSel(row.user_id)
+    if (!s) continue
+    s.anomali = true
+    s.absen = false
+    s.anomaliTipe = row.tipe || ''
+  }
+  for (const row of events) {
+    const s = ambilSel(row.user_id)
+    if (!s) continue
+    const jam = jamTeks(row.jam)
+    const tipe = String(row.tipe || '').toUpperCase()
+    if (row.status !== 'DITERIMA') {
+      s.rejected = true
+      s.tapDitolak++
+      continue
+    }
+    if (tipe === 'ABSEN') {
+      s.masuk = ''
+      s.pulang = ''
+      s.absen = !minggu
+      s.rejected = false
+      continue
+    }
+    s.absen = false
+    if (tipe === 'MASUK') s.masuk = jam
+    if (tipe === 'PULANG') s.pulang = jam
+  }
+  for (const row of izin) {
+    const s = ambilSel(row.user_id)
+    if (!s) continue
+    s.leaveApproved = row.jenis
+    s.leaveApprovedReason = row.keterangan || ''
+  }
+
+  const hitung: Record<string, number> = {}
+  const karyawan = profil.map((p, i) => {
+    const jadwal = jadwalList[i][0] || { shift_name: 'Shift Pagi', jam_masuk: '08:00', jam_pulang: '18:00' }
+    const jadwalMasuk = jamTeks(jadwal.jam_masuk).substring(0, 5) || '08:00'
+    const jadwalPulang = jamTeks(jadwal.jam_pulang).substring(0, 5) || '18:00'
+    const shift = jadwal.shift_name || 'Shift Pagi'
+    const belumMulaiKerja = !!(p.tgl_masuk && tanggal < String(p.tgl_masuk))
+    // Aplikasi menghapus data hari sebelum tanggal mulai kerja.
+    const s = belumMulaiKerja ? selKosong() : (sel.get(p.id) as Sel)
+    if (s.masuk && s.pulang) s.anomali = false
+    if (s.anomali || s.masuk || s.pulang) s.absen = false
+    const aktual = jamKeMenit(s.masuk)
+    const wajib = jamKeMenit(jadwalMasuk)
+    if (!s.izinTelat && aktual !== null && wajib !== null && !minggu && aktual > wajib) s.telat = true
+
+    const status = labelStatus(s, jadwalMasuk, minggu)
+    hitung[status] = (hitung[status] || 0) + 1
+    const telatMenit = status.startsWith('Telat') && aktual !== null && wajib !== null && aktual > wajib ? aktual - wajib : null
+    return {
+      id: p.id,
+      nama: p.nama,
+      bagian: p.bagian,
+      jabatan: p.jabatan,
+      status,
+      jam_masuk: s.masuk || null,
+      jam_pulang: s.pulang || null,
+      shift,
+      jadwal_masuk: jadwalMasuk,
+      jadwal_pulang: jadwalPulang,
+      telat_menit: telatMenit,
+      lembur: s.lembur,
+      izin: s.leaveApproved ? { jenis: s.leaveApproved, keterangan: s.leaveApprovedReason || null } : null,
+      anomali_menunggu: s.anomali ? s.anomaliTipe || 'ANOMALI' : null,
+      tap_ditolak: s.tapDitolak,
+      catatan: belumMulaiKerja ? `Tanggal ini sebelum tanggal mulai kerja (${p.tgl_masuk}).` : null,
+    }
+  })
+
+  return {
+    tanggal,
+    hari: NAMA_HARI[hariKe(tanggal)],
+    hari_libur: libur.map((l) => ({ nama: l.nama, difasilitasi: l.difasilitasi })),
+    jumlah_karyawan: karyawan.length,
+    ringkasan_status: hitung,
+    karyawan,
+    keterangan:
+      'Jam dalam WIB. Status mengikuti Kalender Absensi di aplikasi. "Belum ada data" = belum ada tap, izin, ' +
+      'atau rekap untuk tanggal ini (bisa juga hari Minggu/libur, atau absensi hari itu belum diproses).',
+  }
+}
+
+const JALANKAN_TOOL: Record<string, (cfg: HubMcpConfig, args: Baris) => Promise<unknown>> = {
+  daftar_karyawan: daftarKaryawan,
+  rekap_absensi_harian: rekapAbsensiHarian,
+}
+
+// ----------------------------------------------------------------------------
+// JSON-RPC / MCP
+// ----------------------------------------------------------------------------
+
+function jsonResponse(status: number, body: unknown, extraHeaders: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extraHeaders },
+  })
+}
+
+function rpcError(id: unknown, code: number, message: string) {
+  return { jsonrpc: '2.0', id: id ?? null, error: { code, message } }
+}
+
+async function prosesPesan(cfg: HubMcpConfig, msg: unknown): Promise<Baris | null> {
+  if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return rpcError(null, -32600, 'Permintaan JSON-RPC tidak valid.')
+  const m = msg as Baris
+  const adaId = Object.prototype.hasOwnProperty.call(m, 'id') && m.id !== null
+  // Notifikasi (tanpa id) atau jawaban dari klien: tidak perlu dibalas.
+  if (!adaId) return null
+  if (typeof m.method !== 'string') {
+    return 'result' in m || 'error' in m ? null : rpcError(m.id, -32600, 'Field "method" wajib diisi.')
+  }
+  const id = m.id
+  const params: Baris = m.params && typeof m.params === 'object' ? m.params : {}
+
+  switch (m.method) {
+    case 'initialize': {
+      const diminta = typeof params.protocolVersion === 'string' ? params.protocolVersion : ''
+      const versi = PROTOCOL_VERSIONS.includes(diminta) ? diminta : DEFAULT_PROTOCOL_VERSION
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion: versi,
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: SERVER_INFO,
+          instructions: PETUNJUK_SERVER,
+        },
+      }
+    }
+    case 'ping':
+      return { jsonrpc: '2.0', id, result: {} }
+    case 'tools/list':
+      return { jsonrpc: '2.0', id, result: { tools: TOOLS } }
+    case 'tools/call': {
+      const nama = typeof params.name === 'string' ? params.name : ''
+      const jalankan = Object.prototype.hasOwnProperty.call(JALANKAN_TOOL, nama) ? JALANKAN_TOOL[nama] : null
+      if (!jalankan) return rpcError(id, -32602, `Tool tidak dikenal: "${nama}". Tool yang ada: ${TOOLS.map((t) => t.name).join(', ')}.`)
+      const args: Baris = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? params.arguments : {}
+      const dikenal = Object.keys((TOOLS.find((t) => t.name === nama) as Baris).inputSchema.properties)
+      const asing = Object.keys(args).filter((k) => !dikenal.includes(k))
+      try {
+        if (asing.length) throw new InputError(`Parameter tidak dikenal: ${asing.join(', ')}. Parameter yang ada: ${dikenal.join(', ') || '(tidak ada)'}.`)
+        const hasil = await jalankan(cfg, args)
+        return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(hasil, null, 2) }] } }
+      } catch (err) {
+        // Error tool dikembalikan apa adanya supaya terbaca Claude (dan Ko), bukan disembunyikan.
+        if (!(err instanceof InputError)) console.error(`[hosela-hub-mcp] ${nama} gagal:`, pesanError(err))
+        return { jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: `Gagal menjalankan ${nama}: ${pesanError(err)}` }] } }
+      }
+    }
+    default:
+      return rpcError(id, -32601, `Method tidak didukung server baca-saja ini: ${m.method}`)
+  }
+}
+
+export function createMcpHandler(cfg: HubMcpConfig): (req: Request) => Promise<Response> {
+  return async function handle(req: Request): Promise<Response> {
+    // 1) Konfigurasi server: gagal tertutup kalau kunci belum dipasang/terlalu pendek.
+    if (!cfg.accessKey || cfg.accessKey.length < PANJANG_KUNCI_MINIMUM) {
+      return jsonResponse(503, rpcError(null, -32000,
+        `Server belum siap: Supabase Secret HOSELA_HUB_MCP_KEY belum dipasang atau kurang dari ${PANJANG_KUNCI_MINIMUM} karakter.`))
+    }
+    if (!cfg.supabaseUrl || !cfg.serviceKey) {
+      return jsonResponse(503, rpcError(null, -32000, 'Server belum siap: SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY tidak tersedia.'))
+    }
+
+    // 2) Autentikasi: Authorization: Bearer <kunci>.
+    const auth = req.headers.get('authorization') || ''
+    const cocok = auth.match(/^Bearer\s+(.+)$/i)
+    if (!cocok || !(await kunciCocok(cocok[1].trim(), cfg.accessKey))) {
+      return jsonResponse(401, rpcError(null, -32001,
+        'Akses ditolak: kunci tidak dikirim atau salah. Kirim header "Authorization: Bearer <kunci>".'))
+    }
+
+    // 3) Hanya POST (tanpa aliran SSE, tanpa sesi).
+    if (req.method !== 'POST') {
+      return jsonResponse(405, rpcError(null, -32000, `Method HTTP ${req.method} tidak didukung. Pakai POST.`), { Allow: 'POST' })
+    }
+
+    const teks = await req.text()
+    if (new TextEncoder().encode(teks).length > BATAS_BODY_BYTE) {
+      return jsonResponse(413, rpcError(null, -32600, 'Permintaan terlalu besar.'))
+    }
+    let body: unknown
+    try {
+      body = JSON.parse(teks)
+    } catch {
+      return jsonResponse(400, rpcError(null, -32700, 'Body bukan JSON yang valid.'))
+    }
+
+    if (Array.isArray(body)) {
+      if (!body.length) return jsonResponse(400, rpcError(null, -32600, 'Batch kosong.'))
+      const jawaban = (await Promise.all(body.map((msg) => prosesPesan(cfg, msg)))).filter((x) => x !== null)
+      return jawaban.length ? jsonResponse(200, jawaban) : new Response(null, { status: 202 })
+    }
+    const jawaban = await prosesPesan(cfg, body)
+    return jawaban ? jsonResponse(200, jawaban) : new Response(null, { status: 202 })
+  }
+}

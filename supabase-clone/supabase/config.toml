@@ -4,6 +4,13 @@
 # - Cron harus mengirim project secret key lewat header `apikey`.
 verify_jwt = false
 
+[functions.hosela-hub-mcp]
+# MCP server baca saja untuk custom connector Claude. Claude mengirim kunci
+# sendiri (header Authorization: Bearer <HOSELA_HUB_MCP_KEY>), bukan JWT
+# Supabase, jadi gateway tidak memeriksa JWT. Kunci dicek di dalam function;
+# kunci salah/kosong = ditolak 401, secret belum dipasang = semua ditolak 503.
+verify_jwt = false
+
 [functions.notify-attendance-telegram]
 # JWT diverifikasi lagi di dalam function dan event wajib milik pemanggil.
 # Ini menghindari perbedaan metode validasi JWT gateway antar versi Supabase.
