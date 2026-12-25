@@ -31,6 +31,12 @@ const events = [
   { user_id: U(1), tanggal: '2026-12-23', jam: '22:05:00', tipe: 'PULANG', status: 'DITERIMA' },
 ];
 const payrollRuns = [{ bulan: '2026-11', status: 'PUBLISHED' }];
+const rules = [
+  { id: U(91), no_urut: 3, kategori: 'Sikap & Perilaku', isi: 'Dilarang <berkata kasar>.', updated_at: '2026-11-17T07:25:06Z' },
+  { id: U(92), no_urut: 1, kategori: 'Waktu Kerja & Kehadiran', isi: 'Datang paling lambat 08.00.', updated_at: '2026-11-10T01:00:00Z' },
+  { id: U(93), no_urut: 2, kategori: 'Waktu Kerja & Kehadiran', isi: 'Izin sakit wajib foto surat dokter.', updated_at: '2026-11-11T01:00:00Z' },
+  { id: U(94), no_urut: 0, kategori: 'DOKUMEN PERATURAN', isi: ' https://drive.google.com/file/d/contoh ', updated_at: '2026-11-01T01:00:00Z' },
+];
 let agenAktif = true;
 
 // ---------------------------------------------------------------- PostgREST palsu
@@ -88,7 +94,7 @@ async function fetchPalsu(url, init = {}) {
       ? [{ shift_name: 'Shift Siang', jam_masuk: '14:00:00', jam_pulang: '22:00:00' }]
       : [{ shift_name: 'Shift Pagi', jam_masuk: '08:00:00', jam_pulang: '18:00:00' }]);
   }
-  const tabel = { overtime_requests: overtime, profiles, attendance_events: events, payroll_runs: payrollRuns }[sumber];
+  const tabel = { overtime_requests: overtime, profiles, attendance_events: events, payroll_runs: payrollRuns, rules }[sumber];
   assert.ok(tabel, `sumber tak dikenal di test: ${sumber}`);
   let rows = filterRows(tabel.slice(), u.searchParams);
   const order = u.searchParams.get('order');
@@ -131,7 +137,27 @@ const ini = await kirim({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {
 assert.equal(ini.json.result.serverInfo.name, 'hosela-hub-agen');
 assert.match(ini.json.result.instructions, /Tidak bisa mengubah nominal gaji, menerbitkan slip, atau menghapus data/);
 const tools = (await kirim({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json.result.tools;
-assert.deepEqual(tools.map((t) => t.name), ['lembur_menunggu', 'putuskan_lembur']);
+assert.deepEqual(tools.map((t) => t.name), ['lembur_menunggu', 'putuskan_lembur', 'peraturan_kantor']);
+assert.equal(tools[2].annotations.readOnlyHint, true);
+assert.equal(ini.json.result.serverInfo.version, '0.2.0');
+
+// ---------------------------------------------------------------- peraturan_kantor (baca saja)
+{
+  const sebelum = panggilan.length;
+  const pk = isi(await tool('peraturan_kantor', {}));
+  assert.deepEqual(panggilan.slice(sebelum).map((p) => [p.method, p.sumber]), [['GET', 'rules']], 'hanya membaca tabel rules');
+  assert.equal(pk.jumlah_pasal, 3, 'baris DOKUMEN PERATURAN bukan pasal');
+  assert.equal(pk.jumlah_kategori, 2);
+  assert.equal(pk.dokumen_resmi, 'https://drive.google.com/file/d/contoh');
+  assert.equal(pk.terakhir_diubah, '2026-11-17 14:25 WIB');
+  assert.deepEqual(pk.kategori, [
+    { nama: 'Waktu Kerja & Kehadiran', pasal: [{ no: 1, isi: 'Datang paling lambat 08.00.' }, { no: 2, isi: 'Izin sakit wajib foto surat dokter.' }] },
+    { nama: 'Sikap & Perilaku', pasal: [{ no: 3, isi: 'Dilarang <berkata kasar>.' }] },
+  ], 'urut no_urut, kategori menurut urutan muncul, teks apa adanya');
+  const asing = await tool('peraturan_kantor', { ubah: true });
+  assert.equal(asing.isError, true);
+  assert.match(asing.content[0].text, /Parameter tidak dikenal: ubah/);
+}
 assert.equal(tools[0].annotations.readOnlyHint, true);
 assert.equal(tools[1].annotations.readOnlyHint, false);
 assert.equal(tools[1].annotations.destructiveHint, false);
@@ -255,4 +281,4 @@ for (const baris of [
   assert.ok(owner.includes(baris) && sql.includes(baris), `efek berbeda dengan keputusan Owner: ${baris}`);
 }
 
-console.log('MCP Agen HRD (tindakan terbatas): autentikasi, 2 tool, validasi, Telegram, jaminan satu jalur tulis, migrasi: ok');
+console.log('MCP Agen HRD (tindakan terbatas): autentikasi, 3 tool (termasuk peraturan_kantor), validasi, Telegram, jaminan satu jalur tulis, migrasi: ok');

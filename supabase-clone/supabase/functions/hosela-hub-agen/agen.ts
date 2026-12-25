@@ -37,7 +37,7 @@ export type HubAgenConfig = {
 type Baris = Record<string, any>
 
 const AGEN_KODE = 'AGEN_HRD'
-const SERVER_INFO = { name: 'hosela-hub-agen', title: 'Hosela Hub — Agen HRD (tindakan terbatas)', version: '0.1.0' }
+const SERVER_INFO = { name: 'hosela-hub-agen', title: 'Hosela Hub — Agen HRD (tindakan terbatas)', version: '0.2.0' }
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const DEFAULT_PROTOCOL_VERSION = '2025-06-18'
 const PANJANG_KUNCI_MINIMUM = 32
@@ -46,12 +46,12 @@ const BATAS_WAKTU_MS = 15000
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // Baca: hanya GET. Tulis: hanya POST ke fungsi yang dibatasi di database.
-const SUMBER_BACA = new Set(['overtime_requests', 'profiles', 'attendance_events', 'payroll_runs', 'rpc/get_jadwal_karyawan'])
+const SUMBER_BACA = new Set(['overtime_requests', 'profiles', 'attendance_events', 'payroll_runs', 'rpc/get_jadwal_karyawan', 'rules'])
 const SUMBER_TULIS = new Set(['rpc/agen_putuskan_lembur'])
 
 const PETUNJUK_SERVER = [
   'Connector tindakan terbatas untuk Agen HRD (Claude) di Hosela Hub.',
-  'Saat ini hanya bisa: melihat pengajuan lembur yang menunggu, lalu menyetujui atau menolaknya dengan alasan.',
+  'Saat ini bisa: membaca Peraturan Kantor (teks lengkap), melihat pengajuan lembur yang menunggu, lalu menyetujui atau menolaknya dengan alasan.',
   'Setiap keputusan tercatat atas nama Agen HRD (Claude) dan dikirim ke Telegram Owner.',
   'Tidak bisa mengubah nominal gaji, menerbitkan slip, atau menghapus data. Tanggal/jam memakai WIB.',
 ].join(' ')
@@ -90,6 +90,15 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { title: 'Setujui / tolak lembur', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: 'peraturan_kantor',
+    title: 'Peraturan Kantor (teks lengkap)',
+    description:
+      'Seluruh pasal Peraturan Kantor yang dibaca karyawan di menu Peraturan Hosela Hub, dikelompokkan per kategori ' +
+      'dengan urutan yang sama, plus tautan dokumen resmi bila ada. Baca saja.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { title: 'Peraturan Kantor (teks lengkap)', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
 ]
 
@@ -287,9 +296,46 @@ async function putuskanLembur(cfg: HubAgenConfig, args: Baris) {
   }
 }
 
+// ----------------------------------------------------------------------------
+// Tool: peraturan_kantor (baca saja). Sama dengan menu Peraturan (app.js
+// loadPeraturan/terapkanDataPeraturan): urut no_urut, kategori menurut urutan
+// muncul pertama, baris kategori "DOKUMEN PERATURAN" = tautan dokumen resmi.
+// ----------------------------------------------------------------------------
+const KATEGORI_DOKUMEN = 'DOKUMEN PERATURAN'
+
+function waktuWib(iso: unknown): string | null {
+  const t = Date.parse(String(iso ?? ''))
+  if (!Number.isFinite(t)) return null
+  return new Date(t + 7 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' WIB'
+}
+
+async function peraturanKantor(cfg: HubAgenConfig, _args: Baris) {
+  const rows: Baris[] = await db(cfg, 'GET', 'rules', { select: 'id,no_urut,kategori,isi,updated_at', order: 'no_urut.asc' })
+  const urut = rows.slice().sort((a, b) => (Number(a.no_urut) || 0) - (Number(b.no_urut) || 0))
+  const dokumen = urut.find((r) => String(r.kategori || '').trim().toUpperCase() === KATEGORI_DOKUMEN) || null
+  const pasal = urut.filter((r) => r !== dokumen)
+  const kategori: { nama: string; pasal: { no: number; isi: string }[] }[] = []
+  for (const r of pasal) {
+    const nama = String(r.kategori ?? '').trim() || '(tanpa kategori)'
+    let grup = kategori.find((k) => k.nama === nama)
+    if (!grup) { grup = { nama, pasal: [] }; kategori.push(grup) }
+    grup.pasal.push({ no: Number(r.no_urut), isi: String(r.isi ?? '') })
+  }
+  const terakhir = rows.map((r) => String(r.updated_at || '')).filter(Boolean).sort().pop() || null
+  return {
+    jumlah_pasal: pasal.length,
+    jumlah_kategori: kategori.length,
+    terakhir_diubah: waktuWib(terakhir),
+    dokumen_resmi: dokumen ? String(dokumen.isi || '').trim() || null : null,
+    kategori,
+    keterangan: 'Sama dengan menu Peraturan di Hosela Hub. "no" = nomor urut pasal di aplikasi.',
+  }
+}
+
 const JALANKAN_TOOL: Record<string, (cfg: HubAgenConfig, args: Baris) => Promise<unknown>> = {
   lembur_menunggu: lemburMenunggu,
   putuskan_lembur: putuskanLembur,
+  peraturan_kantor: peraturanKantor,
 }
 
 // ----------------------------------------------------------------------------
