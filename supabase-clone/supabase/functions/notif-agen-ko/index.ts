@@ -4,7 +4,9 @@
 //   NOTIF_AGEN_KEY_PROFIT   kunci acak >= 32 karakter untuk MCP Profit Dashboard
 //   NOTIF_AGEN_KEY_FINANCE  (nanti) MCP Hosela Finance
 //   NOTIF_AGEN_KEY_GUDANG   (nanti) MCP Hosela Warehouse
-// Sudah tersedia / dipakai fungsi lain: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
+//   TELEGRAM_BOT_TOKEN_KEUANGAN  token bot Telegram KHUSUS keuangan (bukan bot absensi)
+//   TELEGRAM_CHAT_ID_KEUANGAN    (opsional) chat tujuan; kosong = TELEGRAM_CHAT_ID (chat Ko)
+// TELEGRAM_BOT_TOKEN (bot absensi) sengaja TIDAK dipakai: notifikasi tidak dicampur.
 import { createRelayHandler } from './relay.ts'
 
 const handler = createRelayHandler({
@@ -13,8 +15,8 @@ const handler = createRelayHandler({
     finance: Deno.env.get('NOTIF_AGEN_KEY_FINANCE') || '',
     gudang: Deno.env.get('NOTIF_AGEN_KEY_GUDANG') || '',
   },
-  telegramToken: Deno.env.get('TELEGRAM_BOT_TOKEN') || '',
-  telegramChatId: Deno.env.get('TELEGRAM_CHAT_ID') || '',
+  telegramToken: Deno.env.get('TELEGRAM_BOT_TOKEN_KEUANGAN') || '',
+  telegramChatId: Deno.env.get('TELEGRAM_CHAT_ID_KEUANGAN') || Deno.env.get('TELEGRAM_CHAT_ID') || '',
 })
 
 Deno.serve(handler)
