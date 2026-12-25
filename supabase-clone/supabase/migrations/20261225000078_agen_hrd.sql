@@ -45,6 +45,12 @@ alter table public.overtime_requests
   add column if not exists reviewed_by_agent uuid references public.agent_accounts(id),
   add column if not exists review_note text;
 
+-- Edge Function hosela-hub-agen membaca daftar lembur dengan peran server.
+-- Di project ini tabel overtime_requests belum memberi SELECT ke service_role
+-- (diuji 25 Des: "permission denied for table overtime_requests"). Hanya baca;
+-- karyawan (authenticated/anon) tetap tidak punya akses langsung.
+grant select on public.overtime_requests to service_role;
+
 comment on column public.overtime_requests.reviewed_by_agent is
   'Agen (bukan manusia) yang memutuskan pengajuan ini, mis. Agen HRD (Claude). Null = diputuskan Owner.';
 
