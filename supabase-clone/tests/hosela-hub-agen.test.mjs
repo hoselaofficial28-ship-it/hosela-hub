@@ -13,9 +13,33 @@ const U = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const Q = (n) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 // ---------------------------------------------------------------- data uji (anonim)
+const JAYA = '7d1e3f88-1b10-4486-9361-e38211376330';
 const profiles = [
-  { id: U(1), nama: 'Uji Dimas', bagian: 'Packing', jabatan: 'Staff' },
-  { id: U(2), nama: 'Uji <Rina>', bagian: 'Live', jabatan: 'Host' },
+  { id: U(1), nama: 'Uji Dimas', bagian: 'Packing', jabatan: 'Staff', status: 'AKTIF', gaji_bulanan: 2500000, created_at: '2026-06-01T01:00:00Z' },
+  { id: U(2), nama: 'Uji <Rina>', bagian: 'Live', jabatan: 'Host', status: 'AKTIF', gaji_bulanan: 2600000, created_at: '2026-06-02T01:00:00Z' },
+  { id: U(3), nama: 'Uji Owner', bagian: 'Owner', jabatan: 'Owner', status: 'AKTIF', gaji_bulanan: 0, created_at: '2026-12-20T01:00:00Z' },
+  { id: U(4), nama: 'Uji Desi', bagian: 'Finance', jabatan: 'Finance', status: 'AKTIF', gaji_bulanan: 0, created_at: '2026-12-20T01:00:00Z' },
+  { id: JAYA, nama: 'Jaya', bagian: 'Digital Marketing', jabatan: 'Social Media Specialist', status: 'AKTIF', gaji_bulanan: 0, created_at: '2026-12-21T01:00:00Z' },
+  { id: U(6), nama: 'Uji Baru', bagian: 'Gudang', jabatan: 'Admin Packing 2', status: 'AKTIF', gaji_bulanan: 0, created_at: '2026-12-20T03:00:00Z' },
+  { id: U(7), nama: 'Uji Keluar', bagian: 'Packing', jabatan: 'Staff', status: 'NONAKTIF', gaji_bulanan: 2000000, created_at: '2026-12-22T01:00:00Z' },
+];
+let kontrak = [];
+function resetKontrak() {
+  kontrak = [
+    { id: Q(51), user_id: U(1), status: 'TRAINING', tanggal_mulai: '2026-09-01', tanggal_selesai: '2026-12-01', link_dokumen: null, catatan: null, sumber: 'MANUAL', created_at: '2026-09-01T01:00:00Z', updated_at: '2026-09-01T01:00:00Z' },
+    { id: Q(52), user_id: U(1), status: 'KONTRAK', tanggal_mulai: '2026-12-02', tanggal_selesai: '2027-01-05', link_dokumen: 'https://drive.google.com/file/d/kontrak-dimas', catatan: 'Kontrak 1', sumber: 'MANUAL', created_at: '2026-12-02T01:00:00Z', updated_at: '2026-12-02T01:00:00Z' },
+    { id: Q(53), user_id: U(2), status: 'KONTRAK', tanggal_mulai: '2026-01-01', tanggal_selesai: '2026-12-20', link_dokumen: null, catatan: null, sumber: 'MANUAL', created_at: '2026-01-01T01:00:00Z', updated_at: '2026-01-01T01:00:00Z' },
+    { id: Q(54), user_id: JAYA, status: 'TRAINING', tanggal_mulai: '2026-12-21', tanggal_selesai: '2027-03-21', link_dokumen: null, catatan: null, sumber: 'OTOMATIS', created_at: '2026-12-21T01:00:00Z', updated_at: '2026-12-21T01:00:00Z' },
+  ];
+}
+resetKontrak();
+const shiftAssign = [
+  { user_id: U(1), shift_name: 'Shift Siang', berlaku_mulai: '2026-11-01', berlaku_sampai: null },
+  { user_id: U(6), shift_name: 'Shift Pagi', berlaku_mulai: '2026-11-01', berlaku_sampai: '2026-12-01' },
+];
+const jobdeskRows = [
+  { bagian: 'Packing', jabatan: 'Admin Packing 2', link: 'https://drive.google.com/file/d/jd-admin-2/view' },
+  { bagian: 'Live', jabatan: 'Host', link: '' },
 ];
 let overtime = [];
 function resetData() {
@@ -49,6 +73,7 @@ function filterRows(rows, params) {
       assert.ok(a && b, `filter and tidak dikenal: ${v}`);
       rows = rows.filter((r) => r.tanggal >= a && r.tanggal <= b);
     } else if (v.startsWith('eq.')) rows = rows.filter((r) => String(r[k]) === v.slice(3));
+    else if (v.startsWith('gte.')) rows = rows.filter((r) => String(r[k]) >= v.slice(4));
     else if (v.startsWith('in.(')) { const d = v.slice(4, -1).split(','); rows = rows.filter((r) => d.includes(String(r[k]))); }
     else throw new Error(`filter tidak dikenal di test: ${k}=${v}`);
   }
@@ -70,8 +95,26 @@ async function fetchPalsu(url, init = {}) {
   assert.equal(init.headers.apikey, SERVICE_KEY);
   const sumber = u.pathname.replace('/rest/v1/', '');
   panggilan.push({ method: init.method, sumber, body: init.body });
+  if (init.method === 'POST' && sumber === 'rpc/agen_simpan_kontrak') {
+    const b = JSON.parse(init.body);
+    const gagal = (code, message) => Response.json({ code, message, details: null, hint: null }, { status: 400 });
+    if (b.p_agent_kode !== 'AGEN_HRD') return gagal('42501', `Agen "${b.p_agent_kode}" tidak terdaftar`);
+    if (!agenAktif) return gagal('42501', 'Akses Agen HRD (Claude) sudah dicabut Owner');
+    if (String(b.p_alasan || '').trim().length < 5) return gagal('22023', 'Alasan wajib diisi (minimal 5 huruf).');
+    const orang = profiles.find((x) => x.id === b.p_user_id);
+    if (!orang) return Response.json({ success: false, msg: 'Karyawan tidak ditemukan' });
+    if (b.p_id) {
+      const row = kontrak.find((k) => k.id === b.p_id && k.user_id === b.p_user_id);
+      if (!row) return Response.json({ success: false, msg: 'Periode kontrak tidak ditemukan' });
+      Object.assign(row, { status: b.p_status, tanggal_mulai: b.p_mulai, tanggal_selesai: b.p_selesai, link_dokumen: b.p_link, catatan: b.p_catatan });
+      return Response.json({ success: true, id: row.id, nama: orang.nama, agen: 'Agen HRD (Claude)', baru: false });
+    }
+    const id = Q(60 + kontrak.length);
+    kontrak.push({ id, user_id: b.p_user_id, status: b.p_status, tanggal_mulai: b.p_mulai, tanggal_selesai: b.p_selesai, link_dokumen: b.p_link, catatan: b.p_catatan, sumber: 'AGEN', created_at: '2026-12-25T05:00:00Z', updated_at: '2026-12-25T05:00:00Z' });
+    return Response.json({ success: true, id, nama: orang.nama, agen: 'Agen HRD (Claude)', baru: true });
+  }
   if (init.method === 'POST') {
-    assert.equal(sumber, 'rpc/agen_putuskan_lembur', 'satu-satunya tulis yang boleh');
+    assert.equal(sumber, 'rpc/agen_putuskan_lembur', 'jalur tulis yang boleh');
     const b = JSON.parse(init.body);
     const gagal = (code, message) => Response.json({ code, message, details: null, hint: null }, { status: 400 });
     if (b.p_agent_kode !== 'AGEN_HRD') return gagal('42501', `Agen "${b.p_agent_kode}" tidak terdaftar`);
@@ -94,11 +137,17 @@ async function fetchPalsu(url, init = {}) {
       ? [{ shift_name: 'Shift Siang', jam_masuk: '14:00:00', jam_pulang: '22:00:00' }]
       : [{ shift_name: 'Shift Pagi', jam_masuk: '08:00:00', jam_pulang: '18:00:00' }]);
   }
-  const tabel = { overtime_requests: overtime, profiles, attendance_events: events, payroll_runs: payrollRuns, rules }[sumber];
+  const tabel = { overtime_requests: overtime, profiles, attendance_events: events, payroll_runs: payrollRuns, rules, employee_contracts: kontrak, employee_shift_assignments: shiftAssign, jobdesks: jobdeskRows }[sumber];
   assert.ok(tabel, `sumber tak dikenal di test: ${sumber}`);
+  if (sumber === 'profiles' && (u.searchParams.get('select') || '').includes('gaji_bulanan')) {
+    assert.ok(u.searchParams.get('created_at'), 'gaji_bulanan hanya dibaca untuk cek akun baru');
+  }
   let rows = filterRows(tabel.slice(), u.searchParams);
   const order = u.searchParams.get('order');
-  if (order) { const [f] = order.split('.'); rows.sort((a, b) => String(a[f]).localeCompare(String(b[f]))); }
+  if (order) {
+    const urutan = order.split(',').map((o) => o.split('.'));
+    rows.sort((a, b) => { for (const [f, arah] of urutan) { const c = String(a[f]).localeCompare(String(b[f])); if (c) return arah === 'desc' ? -c : c; } return 0; });
+  }
   const kolom = (u.searchParams.get('select') || '').split(',');
   return Response.json(rows.map((r) => Object.fromEntries(kolom.map((c) => [c, r[c] ?? null]))));
 }
@@ -137,9 +186,10 @@ const ini = await kirim({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {
 assert.equal(ini.json.result.serverInfo.name, 'hosela-hub-agen');
 assert.match(ini.json.result.instructions, /Tidak bisa mengubah nominal gaji, menerbitkan slip, atau menghapus data/);
 const tools = (await kirim({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json.result.tools;
-assert.deepEqual(tools.map((t) => t.name), ['lembur_menunggu', 'putuskan_lembur', 'peraturan_kantor']);
-assert.equal(tools[2].annotations.readOnlyHint, true);
-assert.equal(ini.json.result.serverInfo.version, '0.2.0');
+assert.deepEqual(tools.map((t) => t.name), ['lembur_menunggu', 'putuskan_lembur', 'peraturan_kantor', 'daftar_kontrak', 'kelengkapan_akun_baru', 'simpan_kontrak']);
+assert.deepEqual(tools.map((t) => t.annotations.readOnlyHint), [true, false, true, true, true, false]);
+assert.ok(tools.every((t) => t.annotations.destructiveHint === false));
+assert.equal(ini.json.result.serverInfo.version, '0.3.0');
 
 // ---------------------------------------------------------------- peraturan_kantor (baca saja)
 {
@@ -240,9 +290,77 @@ resetData();
 const tanpaTelegram = isi(await tool('putuskan_lembur', { id: Q(1), keputusan: 'TOLAK', alasan: 'Bukan lembur, lupa tap pulang' }, { h: buatHandler({ telegramToken: '', telegramChatId: '' }) }));
 assert.match(tanpaTelegram.notifikasi_owner, /^TIDAK TERKIRIM: TELEGRAM_BOT_TOKEN\/TELEGRAM_CHAT_ID/);
 
+// ---------------------------------------------------------------- kontrak & akun baru
+{
+  const hk = buatHandler({ now: () => new Date('2026-12-25T05:00:00Z') }); // 25 Des 12.00 WIB
+  const dk = isi(await tool('daftar_kontrak', {}, { h: hk }));
+  assert.equal(dk.hari_ini, '2026-12-25');
+  assert.deepEqual(dk.karyawan.map((k) => [k.nama, k.keadaan, k.sisa_hari]), [
+    ['Uji <Rina>', 'SUDAH HABIS', -5],
+    ['Uji Dimas', 'AKAN HABIS', 11],
+    ['Uji Baru', 'BELUM ADA DATA', null],
+  ], 'urut paling dekat habis; Owner, Finance, Jaya, dan akun nonaktif tidak ikut');
+  const kd = dk.karyawan.find((k) => k.nama === 'Uji Dimas');
+  assert.deepEqual({ id: kd.kontrak_id, status: kd.status, link: kd.link, periode: kd.jumlah_periode }, { id: Q(52), status: 'KONTRAK', link: 'https://drive.google.com/file/d/kontrak-dimas', periode: 2 }, 'periode terbaru = kontrak berjalan');
+  assert.deepEqual([dk.sudah_habis, dk.akan_habis, dk.belum_ada_data], [['Uji <Rina>'], ['Uji Dimas'], ['Uji Baru']]);
+  assert.deepEqual(isi(await tool('daftar_kontrak', { habis_dalam_hari: 7 }, { h: hk })).akan_habis, [], 'batas 7 hari: 11 hari lagi belum termasuk');
+  assert.equal((await tool('daftar_kontrak', { habis_dalam_hari: 0 }, { h: hk })).isError, true);
+
+  const ab = isi(await tool('kelengkapan_akun_baru', {}, { h: hk }));
+  assert.equal(ab.jumlah, 1, 'hanya akun aktif 30 hari terakhir; Owner/Finance/Jaya/nonaktif tidak ikut');
+  const a0 = ab.akun[0];
+  assert.deepEqual({ jadwal: a0.jadwal_shift, jd: a0.job_desk, gaji: a0.gaji_diisi, k: a0.kontrak_training, kurang: a0.kurang, dibuat: a0.akun_dibuat },
+    { jadwal: false, jd: true, gaji: false, k: false, kurang: ['jadwal shift', 'gaji (diisi Owner)', 'data kontrak/training'], dibuat: '2026-12-20' },
+    'shift yang sudah berakhir tidak dihitung; job desk Packing berlaku untuk bagian Gudang');
+  assert.doesNotMatch(JSON.stringify(ab), /gaji_bulanan|2500000|2600000|2000000/, 'nominal gaji tidak pernah dikirim ke agen');
+
+  // simpan_kontrak: validasi sebelum menyentuh database
+  const nPost = panggilan.filter((p) => p.method === 'POST').length;
+  for (const [args, pola] of [
+    [{ user_id: 'x', status: 'KONTRAK', tanggal_mulai: '2027-01-06', tanggal_selesai: '2027-07-05', alasan: 'Perpanjang kontrak Dimas' }, /user_id harus/],
+    [{ user_id: U(1), status: 'TETAP', tanggal_mulai: '2027-01-06', tanggal_selesai: '2027-07-05', alasan: 'Perpanjang kontrak Dimas' }, /TRAINING atau KONTRAK/],
+    [{ user_id: U(1), status: 'KONTRAK', tanggal_mulai: '2027-02-30', tanggal_selesai: '2027-07-05', alasan: 'Perpanjang kontrak Dimas' }, /YYYY-MM-DD yang valid/],
+    [{ user_id: U(1), status: 'KONTRAK', tanggal_mulai: '2027-07-06', tanggal_selesai: '2027-01-05', alasan: 'Perpanjang kontrak Dimas' }, /tidak boleh sebelum/],
+    [{ user_id: U(1), status: 'KONTRAK', tanggal_mulai: '2027-01-06', tanggal_selesai: '2027-07-05', link: 'drive.google.com/x', alasan: 'Perpanjang kontrak Dimas' }, /https:\/\//],
+    [{ user_id: U(1), status: 'KONTRAK', tanggal_mulai: '2027-01-06', tanggal_selesai: '2027-07-05', alasan: 'ok' }, /alasan wajib/],
+    [{ user_id: U(1), status: 'KONTRAK', tanggal_mulai: '2027-01-06', tanggal_selesai: '2027-07-05', alasan: 'Perpanjang', gaji: 5000000 }, /Parameter tidak dikenal: gaji/],
+  ]) {
+    const r = await tool('simpan_kontrak', args, { h: hk });
+    assert.equal(r.isError, true, JSON.stringify(args));
+    assert.match(r.content[0].text, pola);
+  }
+  assert.equal(panggilan.filter((p) => p.method === 'POST').length, nPost, 'input salah tidak pernah sampai ke database');
+
+  telegram = [];
+  const baru = isi(await tool('simpan_kontrak', { user_id: U(1), status: 'kontrak', tanggal_mulai: '2027-01-06', tanggal_selesai: '2027-07-05', link: 'https://drive.google.com/file/d/kontrak-dimas-2', alasan: 'Perpanjang kontrak <6 bulan>' }, { h: hk }));
+  assert.deepEqual({ t: baru.tersimpan, baru: baru.baru, nama: baru.nama, status: baru.status, tautan: baru.ada_tautan, oleh: baru.atas_nama, notif: baru.notifikasi_owner },
+    { t: true, baru: true, nama: 'Uji Dimas', status: 'KONTRAK', tautan: true, oleh: 'Agen HRD (Claude)', notif: 'TERKIRIM' });
+  const kirimKontrak = panggilan.filter((p) => p.method === 'POST').at(-1);
+  assert.equal(kirimKontrak.sumber, 'rpc/agen_simpan_kontrak');
+  assert.deepEqual(JSON.parse(kirimKontrak.body), { p_agent_kode: 'AGEN_HRD', p_id: null, p_user_id: U(1), p_status: 'KONTRAK', p_mulai: '2027-01-06', p_selesai: '2027-07-05', p_link: 'https://drive.google.com/file/d/kontrak-dimas-2', p_catatan: null, p_alasan: 'Perpanjang kontrak <6 bulan>' });
+  assert.equal(kontrak.filter((k) => k.user_id === U(1)).length, 3, 'periode baru ditambah, periode lama tetap');
+  assert.equal(telegram.length, 1);
+  assert.equal(telegram[0].text, '<b>Agen HRD (Claude)</b> MENAMBAH periode kontrak\nUji Dimas · KONTRAK 2027-01-06 s/d 2027-07-05 · ada tautan dokumen\nAlasan: Perpanjang kontrak &lt;6 bulan&gt;');
+  assert.doesNotMatch(telegram[0].text, /drive\.google\.com/, 'tautan dokumen tidak dikirim ke Telegram');
+
+  const ubah = isi(await tool('simpan_kontrak', { id: Q(53), user_id: U(2), status: 'KONTRAK', tanggal_mulai: '2026-01-01', tanggal_selesai: '2026-12-31', alasan: 'Koreksi tanggal selesai sesuai dokumen' }, { h: hk }));
+  assert.equal(ubah.baru, false);
+  assert.equal(kontrak.find((k) => k.id === Q(53)).tanggal_selesai, '2026-12-31');
+  assert.ok(telegram.at(-1).text.includes('MENGUBAH kontrak\nUji &lt;Rina&gt; · KONTRAK 2026-01-01 s/d 2026-12-31\n'), telegram.at(-1).text);
+
+  const salahId = isi(await tool('simpan_kontrak', { id: Q(52), user_id: U(2), status: 'KONTRAK', tanggal_mulai: '2026-01-01', tanggal_selesai: '2026-12-31', alasan: 'Periode milik orang lain' }, { h: hk }));
+  assert.deepEqual(salahId, { tersimpan: false, pesan: 'Periode kontrak tidak ditemukan' });
+  agenAktif = false;
+  const dicabutK = await tool('simpan_kontrak', { user_id: U(1), status: 'KONTRAK', tanggal_mulai: '2027-01-06', tanggal_selesai: '2027-07-05', alasan: 'Perpanjang kontrak Dimas' }, { h: hk });
+  agenAktif = true;
+  assert.equal(dicabutK.isError, true);
+  assert.match(dicabutK.content[0].text, /sudah dicabut Owner/);
+  resetKontrak();
+}
+
 // ---------------------------------------------------------------- jaminan akses
 const tulis = panggilan.filter((p) => p.method !== 'GET');
-assert.ok(tulis.every((p) => p.method === 'POST' && p.sumber === 'rpc/agen_putuskan_lembur'), 'tulis hanya lewat rpc/agen_putuskan_lembur');
+assert.ok(tulis.every((p) => p.method === 'POST' && ['rpc/agen_putuskan_lembur', 'rpc/agen_simpan_kontrak'].includes(p.sumber)), 'tulis hanya lewat fungsi khusus agen');
 assert.ok(panggilan.every((p) => p.method === 'GET' || p.method === 'POST'));
 
 // ---------------------------------------------------------------- pemeriksaan statis
@@ -251,7 +369,7 @@ const indexSrc = fs.readFileSync(new URL('../supabase/functions/hosela-hub-agen/
 const config = fs.readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8');
 const sql = fs.readFileSync(new URL('../supabase/migrations/20261225000078_agen_hrd.sql', import.meta.url), 'utf8');
 const mcpBacaSaja = fs.readFileSync(new URL('../supabase/functions/hosela-hub-mcp/mcp.ts', import.meta.url), 'utf8');
-assert.match(src, /const SUMBER_TULIS = new Set\(\['rpc\/agen_putuskan_lembur'\]\)/, 'tepat satu jalur tulis');
+assert.match(src, /const SUMBER_TULIS = new Set\(\['rpc\/agen_putuskan_lembur', 'rpc\/agen_simpan_kontrak'\]\)/, 'tulis hanya lewat fungsi khusus agen');
 assert.doesNotMatch(src, /'(PATCH|PUT|DELETE)'/);
 assert.doesNotMatch(src, /^\s*import /m, 'agen.ts tanpa dependency');
 assert.doesNotMatch(src + indexSrc, /eyJ[A-Za-z0-9_-]{20,}|sb_secret_|sbp_[A-Za-z0-9]{10,}/, 'tidak ada kunci asli di kode');
@@ -270,6 +388,24 @@ assert.match(sql, /reviewed_by_agent = a\.id, review_note = v_alasan/);
 assert.match(sql, /'AGEN_PUTUSKAN_LEMBUR'/);
 assert.match(sql, /revoke all on public\.agent_accounts from public, anon, authenticated;/);
 assert.doesNotMatch(sql, /gaji_bulanan|payroll_details|publish_payroll|update public\.payroll/i, 'agen tidak menyentuh gaji/slip');
+// Migrasi 079 (kontrak): hanya Owner/Finance, tanpa hapus, agen lewat service_role, akun baru tidak terblokir.
+const sqlK = fs.readFileSync(new URL('../supabase/migrations/20261226000079_kontrak_karyawan.sql', import.meta.url), 'utf8');
+assert.match(sqlK, /alter table public\.employee_contracts enable row level security;/);
+assert.match(sqlK, /for select to authenticated using \(public\.is_payroll_admin\(\)\);/);
+assert.match(sqlK, /revoke insert, update, delete, truncate on public\.employee_contracts from authenticated;/);
+assert.doesNotMatch(sqlK, /delete from public\.employee_contracts|for delete|for all/i, 'kontrak tidak bisa dihapus');
+assert.match(sqlK, /if not public\.is_payroll_admin\(\) then\s+raise exception 'Akses ditolak: data kontrak hanya untuk Owner dan Finance'/);
+assert.match(sqlK, /if not public\.is_payroll_admin\(\) then\s+raise exception 'Akses ditolak: hanya Owner dan Finance yang boleh mengubah kontrak'/);
+assert.match(sqlK, /grant execute on function public\.agen_simpan_kontrak\(text, uuid, uuid, text, date, date, text, text, text\) to service_role;/);
+assert.doesNotMatch(sqlK, /agen_simpan_kontrak\([^)]*\) to [^;]*authenticated/);
+assert.match(sqlK, /if not \('UBAH_KONTRAK' = any\(v_agen\.hak\)\)/);
+assert.match(sqlK, /'AGEN_SIMPAN_KONTRAK'/);
+assert.match(sqlK, /after insert on public\.profiles/);
+assert.match(sqlK, /exception when others then\s+raise warning 'kontrak_training_akun_baru gagal/, 'gagal isi training tidak menggagalkan pendaftaran');
+assert.match(sqlK, /\(v_mulai \+ interval '3 months'\)::date/);
+assert.match(sqlK, /p\.id <> '7d1e3f88-1b10-4486-9361-e38211376330'/, 'Jaya (akun tes) tidak ikut daftar kontrak');
+assert.doesNotMatch(sqlK, /gaji_bulanan|payroll_runs|payroll_details|publish_payroll/i, 'migrasi kontrak tidak menyentuh gaji');
+
 // Efek persetujuan sama dengan decide_overtime_request milik Owner (migrasi 069).
 const owner = fs.readFileSync(new URL('../supabase/migrations/20261124000069_persetujuan_lembur.sql', import.meta.url), 'utf8');
 for (const baris of [
@@ -281,4 +417,4 @@ for (const baris of [
   assert.ok(owner.includes(baris) && sql.includes(baris), `efek berbeda dengan keputusan Owner: ${baris}`);
 }
 
-console.log('MCP Agen HRD (tindakan terbatas): autentikasi, 3 tool (termasuk peraturan_kantor), validasi, Telegram, jaminan satu jalur tulis, migrasi: ok');
+console.log('MCP Agen HRD (tindakan terbatas): autentikasi, 6 tool (peraturan, lembur, kontrak, akun baru), validasi, Telegram, jaminan satu jalur tulis, migrasi: ok');

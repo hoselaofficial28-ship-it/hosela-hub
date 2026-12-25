@@ -11,10 +11,10 @@
 // 1. Wajib header `Authorization: Bearer <kunci>`; kunci = Supabase Secret
 //    `HOSELA_HUB_AGEN_KEY` (BUKAN kunci connector baca-saja). Kunci server
 //    kosong/pendek = semua ditolak (gagal tertutup).
-// 2. Akses database hanya lewat `db()`: GET ke daftar baca, dan SATU jalur tulis
-//    POST ke rpc/agen_putuskan_lembur. Fungsi database itu hanya bisa dipanggil
-//    service_role, memeriksa agen masih aktif, alasan wajib, dan menolak bulan
-//    yang slipnya sudah terbit.
+// 2. Akses database hanya lewat `db()`: GET ke daftar baca, dan tulis HANYA lewat
+//    fungsi database khusus agen (rpc/agen_putuskan_lembur, rpc/agen_simpan_kontrak).
+//    Fungsi itu hanya bisa dipanggil service_role, memeriksa agen masih aktif dan
+//    punya hak, alasan wajib, dan mencatat semuanya di audit_logs.
 // 3. Agen tidak bisa mengubah nominal gaji, menerbitkan slip, atau menghapus data.
 // 4. Setiap keputusan dikirim ke Telegram Owner. Kalau Telegram gagal, keputusan
 //    tetap tercatat dan kegagalan notifikasi ditampilkan apa adanya.
@@ -37,7 +37,7 @@ export type HubAgenConfig = {
 type Baris = Record<string, any>
 
 const AGEN_KODE = 'AGEN_HRD'
-const SERVER_INFO = { name: 'hosela-hub-agen', title: 'Hosela Hub — Agen HRD (tindakan terbatas)', version: '0.2.0' }
+const SERVER_INFO = { name: 'hosela-hub-agen', title: 'Hosela Hub — Agen HRD (tindakan terbatas)', version: '0.3.0' }
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const DEFAULT_PROTOCOL_VERSION = '2025-06-18'
 const PANJANG_KUNCI_MINIMUM = 32
@@ -46,12 +46,18 @@ const BATAS_WAKTU_MS = 15000
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // Baca: hanya GET. Tulis: hanya POST ke fungsi yang dibatasi di database.
-const SUMBER_BACA = new Set(['overtime_requests', 'profiles', 'attendance_events', 'payroll_runs', 'rpc/get_jadwal_karyawan', 'rules'])
-const SUMBER_TULIS = new Set(['rpc/agen_putuskan_lembur'])
+const SUMBER_BACA = new Set([
+  'overtime_requests', 'profiles', 'attendance_events', 'payroll_runs', 'rpc/get_jadwal_karyawan', 'rules',
+  'employee_contracts', 'employee_shift_assignments', 'jobdesks',
+])
+const SUMBER_TULIS = new Set(['rpc/agen_putuskan_lembur', 'rpc/agen_simpan_kontrak'])
+// Jaya = akun tes pemilik; sama dengan AKUN_TES di real-backend.js dan hosela-hub-mcp.
+const AKUN_TES: Record<string, string> = { '7d1e3f88-1b10-4486-9361-e38211376330': 'Jaya (akun tes pemilik)' }
 
 const PETUNJUK_SERVER = [
   'Connector tindakan terbatas untuk Agen HRD (Claude) di Hosela Hub.',
-  'Saat ini bisa: membaca Peraturan Kantor (teks lengkap), melihat pengajuan lembur yang menunggu, lalu menyetujui atau menolaknya dengan alasan.',
+  'Saat ini bisa: membaca Peraturan Kantor (teks lengkap), melihat pengajuan lembur yang menunggu lalu menyetujui atau menolaknya dengan alasan,',
+  'melihat kontrak/masa training karyawan dan kelengkapan akun baru, serta mengisi atau mengubah data kontrak dengan alasan.',
   'Setiap keputusan tercatat atas nama Agen HRD (Claude) dan dikirim ke Telegram Owner.',
   'Tidak bisa mengubah nominal gaji, menerbitkan slip, atau menghapus data. Tanggal/jam memakai WIB.',
 ].join(' ')
@@ -99,6 +105,56 @@ const TOOLS = [
       'dengan urutan yang sama, plus tautan dokumen resmi bila ada. Baca saja.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { title: 'Peraturan Kantor (teks lengkap)', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'daftar_kontrak',
+    title: 'Kontrak & masa training karyawan',
+    description:
+      'Kontrak/masa training yang berjalan per karyawan aktif: status (TRAINING/KONTRAK), tanggal mulai-selesai, sisa hari, ' +
+      'tautan dokumen, jumlah periode, urut paling dekat habis. Dipisah: sudah habis, akan habis dalam N hari (bawaan 14), ' +
+      'dan belum ada data. Baca saja.',
+    inputSchema: {
+      type: 'object',
+      properties: { habis_dalam_hari: { type: 'integer', minimum: 1, maximum: 365, description: 'Batas "akan habis" dalam hari (bawaan 14).' } },
+      additionalProperties: false,
+    },
+    annotations: { title: 'Kontrak & masa training karyawan', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'kelengkapan_akun_baru',
+    title: 'Kelengkapan akun karyawan baru',
+    description:
+      'Akun karyawan yang dibuat dalam N hari terakhir (bawaan 30) beserta kelengkapannya: bagian, jabatan, jadwal shift, ' +
+      'job desk, gaji sudah diisi atau belum (TANPA nominal), dan kontrak/training. Baca saja.',
+    inputSchema: {
+      type: 'object',
+      properties: { hari: { type: 'integer', minimum: 1, maximum: 180, description: 'Berapa hari ke belakang (bawaan 30).' } },
+      additionalProperties: false,
+    },
+    annotations: { title: 'Kelengkapan akun karyawan baru', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'simpan_kontrak',
+    title: 'Isi / ubah data kontrak',
+    description:
+      'Mengisi periode kontrak/training baru (tanpa id) atau memperbaiki satu periode (dengan id dari daftar_kontrak) atas nama ' +
+      'Agen HRD (Claude). Periode lama tidak dihapus. Tidak menyentuh gaji. Alasan wajib; dikirim ke Telegram Owner.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'ID periode yang diperbaiki. Kosongkan untuk menambah periode baru (perpanjangan).' },
+        user_id: { type: 'string', description: 'ID karyawan (dari daftar_kontrak).' },
+        status: { type: 'string', enum: ['TRAINING', 'KONTRAK'] },
+        tanggal_mulai: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'YYYY-MM-DD' },
+        tanggal_selesai: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'YYYY-MM-DD' },
+        link: { type: 'string', maxLength: 500, description: 'Tautan file kontrak di Google Drive (https://...). Opsional.' },
+        catatan: { type: 'string', maxLength: 500 },
+        alasan: { type: 'string', minLength: 5, maxLength: 500 },
+      },
+      required: ['user_id', 'status', 'tanggal_mulai', 'tanggal_selesai', 'alasan'],
+      additionalProperties: false,
+    },
+    annotations: { title: 'Isi / ubah data kontrak', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
 ]
 
@@ -332,10 +388,157 @@ async function peraturanKantor(cfg: HubAgenConfig, _args: Baris) {
   }
 }
 
+// ----------------------------------------------------------------------------
+// Kontrak & akun baru (Agen HRD). Data gaji TIDAK pernah dikirim ke agen: hanya
+// "sudah diisi / belum".
+// ----------------------------------------------------------------------------
+const norm = (v: unknown) => String(v ?? '').trim().toLowerCase()
+const PETA_BAGIAN: Record<string, string> = { packing: 'gudang', live: 'live streaming', ecommerce: 'marketplace & ecommerce' }
+
+function hariIniWib(cfg: HubAgenConfig): string {
+  const now = cfg.now ? cfg.now() : new Date()
+  return new Date(now.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10)
+}
+function selisihHari(dari: string, sampai: string): number {
+  return Math.round((Date.parse(`${sampai}T00:00:00Z`) - Date.parse(`${dari}T00:00:00Z`)) / 86400000)
+}
+function tanggalValid(v: unknown): boolean {
+  const s = String(v ?? '')
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s
+}
+function karyawanDipantau(p: Baris): boolean {
+  return p.status === 'AKTIF' && !['Owner', 'Finance'].includes(String(p.bagian)) && !AKUN_TES[String(p.id)]
+}
+// Sama dengan get_my_jobdesk(): jabatan sama, bagian sama atau padanan lama (Packing = Gudang, dst).
+function jobdeskUntuk(p: Baris, jobdesks: Baris[]): Baris | null {
+  const jab = norm(p.jabatan), bag = norm(p.bagian)
+  const kandidat = jobdesks.filter((j) => norm(j.jabatan) === jab && (norm(j.bagian) === bag || bag === (PETA_BAGIAN[norm(j.bagian)] ?? norm(j.bagian))))
+  kandidat.sort((a, b) => (norm(a.bagian) === bag ? 0 : 1) - (norm(b.bagian) === bag ? 0 : 1))
+  return kandidat[0] || null
+}
+
+async function kontrakPerKaryawan(cfg: HubAgenConfig, ids: string[]): Promise<Map<string, Baris[]>> {
+  const peta = new Map<string, Baris[]>()
+  if (!ids.length) return peta
+  const rows: Baris[] = await db(cfg, 'GET', 'employee_contracts', {
+    select: 'id,user_id,status,tanggal_mulai,tanggal_selesai,link_dokumen,catatan,sumber,updated_at',
+    user_id: `in.(${ids.join(',')})`,
+    order: 'tanggal_mulai.desc,created_at.desc',
+  })
+  for (const r of rows) peta.set(String(r.user_id), [...(peta.get(String(r.user_id)) || []), r])
+  return peta
+}
+
+async function daftarKontrak(cfg: HubAgenConfig, args: Baris) {
+  const batas = args.habis_dalam_hari == null ? 14 : Number(args.habis_dalam_hari)
+  if (!Number.isInteger(batas) || batas < 1 || batas > 365) throw new InputError(`habis_dalam_hari harus 1-365 (diterima: "${args.habis_dalam_hari}").`)
+  const hariIni = hariIniWib(cfg)
+  const profil: Baris[] = (await db(cfg, 'GET', 'profiles', { select: 'id,nama,bagian,jabatan,status', status: 'eq.AKTIF', order: 'nama.asc' })).filter(karyawanDipantau)
+  const kontrak = await kontrakPerKaryawan(cfg, profil.map((p) => String(p.id)))
+  const semua = profil.map((p) => {
+    const periode = kontrak.get(String(p.id)) || []
+    const k = periode[0] || null
+    const sisa = k ? selisihHari(hariIni, String(k.tanggal_selesai)) : null
+    const keadaan = !k ? 'BELUM ADA DATA' : sisa! < 0 ? 'SUDAH HABIS' : sisa! <= batas ? 'AKAN HABIS' : 'BERJALAN'
+    return {
+      user_id: p.id, nama: p.nama, bagian: p.bagian, jabatan: p.jabatan,
+      kontrak_id: k?.id ?? null, status: k?.status ?? null, tanggal_mulai: k?.tanggal_mulai ?? null, tanggal_selesai: k?.tanggal_selesai ?? null,
+      sisa_hari: sisa, keadaan, link: k?.link_dokumen ?? null, catatan: k?.catatan ?? null, sumber: k?.sumber ?? null, jumlah_periode: periode.length,
+    }
+  }).sort((a, b) => (a.sisa_hari ?? Infinity) - (b.sisa_hari ?? Infinity) || String(a.nama).localeCompare(String(b.nama), 'id'))
+  return {
+    hari_ini: hariIni,
+    batas_akan_habis_hari: batas,
+    sudah_habis: semua.filter((x) => x.keadaan === 'SUDAH HABIS').map((x) => x.nama),
+    akan_habis: semua.filter((x) => x.keadaan === 'AKAN HABIS').map((x) => x.nama),
+    belum_ada_data: semua.filter((x) => x.keadaan === 'BELUM ADA DATA').map((x) => x.nama),
+    karyawan: semua,
+    keterangan: 'Kontrak berjalan = periode dengan tanggal mulai paling baru. sisa_hari dihitung dari hari ini (WIB); minus = sudah lewat. Jaya (akun tes) tidak dihitung.',
+  }
+}
+
+async function kelengkapanAkunBaru(cfg: HubAgenConfig, args: Baris) {
+  const hari = args.hari == null ? 30 : Number(args.hari)
+  if (!Number.isInteger(hari) || hari < 1 || hari > 180) throw new InputError(`hari harus 1-180 (diterima: "${args.hari}").`)
+  const now = cfg.now ? cfg.now() : new Date()
+  const sejak = new Date(now.getTime() - hari * 86400000).toISOString()
+  const hariIni = hariIniWib(cfg)
+  const profil: Baris[] = (await db(cfg, 'GET', 'profiles', {
+    select: 'id,nama,bagian,jabatan,status,gaji_bulanan,created_at', status: 'eq.AKTIF', created_at: `gte.${sejak}`, order: 'created_at.desc',
+  })).filter(karyawanDipantau)
+  if (!profil.length) return { sejak_hari: hari, jumlah: 0, akun: [] }
+  const ids = profil.map((p) => String(p.id))
+  const [jadwal, jobdesks, kontrak] = await Promise.all([
+    db(cfg, 'GET', 'employee_shift_assignments', { select: 'user_id,shift_name,berlaku_mulai,berlaku_sampai', user_id: `in.(${ids.join(',')})` }),
+    db(cfg, 'GET', 'jobdesks', { select: 'bagian,jabatan,link' }),
+    kontrakPerKaryawan(cfg, ids),
+  ])
+  const akun = profil.map((p) => {
+    const shift = (jadwal as Baris[]).filter((j) => String(j.user_id) === String(p.id) && (!j.berlaku_sampai || String(j.berlaku_sampai) >= hariIni))
+    const jd = jobdeskUntuk(p, jobdesks as Baris[])
+    const k = (kontrak.get(String(p.id)) || [])[0] || null
+    const cek = {
+      bagian: Boolean(String(p.bagian || '').trim()),
+      jabatan: Boolean(String(p.jabatan || '').trim()),
+      jadwal_shift: shift.length > 0,
+      job_desk: Boolean(jd && /^https?:\/\//i.test(String(jd.link || ''))),
+      gaji_diisi: Number(p.gaji_bulanan) > 0,
+      kontrak_training: Boolean(k),
+    }
+    const LABEL: Record<string, string> = { bagian: 'bagian', jabatan: 'jabatan', jadwal_shift: 'jadwal shift', job_desk: 'job desk', gaji_diisi: 'gaji (diisi Owner)', kontrak_training: 'data kontrak/training' }
+    return {
+      user_id: p.id, nama: p.nama, bagian: p.bagian, jabatan: p.jabatan,
+      akun_dibuat: new Date(Date.parse(String(p.created_at)) + 7 * 3600 * 1000).toISOString().slice(0, 10),
+      ...cek,
+      shift: shift[0]?.shift_name ?? null,
+      kontrak: k ? `${k.status} ${k.tanggal_mulai} s/d ${k.tanggal_selesai}` : null,
+      kurang: Object.entries(cek).filter(([, v]) => !v).map(([n]) => LABEL[n]),
+    }
+  })
+  return { sejak_hari: hari, jumlah: akun.length, akun, keterangan: 'gaji_diisi hanya ya/tidak; nominal gaji tidak pernah dikirim ke agen.' }
+}
+
+async function simpanKontrak(cfg: HubAgenConfig, args: Baris) {
+  const id = args.id == null || args.id === '' ? null : String(args.id).trim()
+  const userId = String(args.user_id ?? '').trim()
+  const status = String(args.status ?? '').trim().toUpperCase()
+  const mulai = String(args.tanggal_mulai ?? '').trim()
+  const selesai = String(args.tanggal_selesai ?? '').trim()
+  const link = String(args.link ?? '').trim()
+  const catatan = String(args.catatan ?? '').trim()
+  const alasan = String(args.alasan ?? '').trim()
+  if (id && !UUID.test(id)) throw new InputError(`id harus ID periode dari daftar_kontrak (diterima: "${args.id}").`)
+  if (!UUID.test(userId)) throw new InputError(`user_id harus ID karyawan dari daftar_kontrak (diterima: "${args.user_id ?? ''}").`)
+  if (status !== 'TRAINING' && status !== 'KONTRAK') throw new InputError(`status harus TRAINING atau KONTRAK (diterima: "${args.status ?? ''}").`)
+  if (!tanggalValid(mulai) || !tanggalValid(selesai)) throw new InputError(`tanggal_mulai dan tanggal_selesai harus tanggal YYYY-MM-DD yang valid (diterima: "${mulai}", "${selesai}").`)
+  if (selesai < mulai) throw new InputError('tanggal_selesai tidak boleh sebelum tanggal_mulai.')
+  if (link && !/^https:\/\//i.test(link)) throw new InputError('link harus diawali https:// (tautan Google Drive).')
+  if (alasan.length < 5 || alasan.length > 500) throw new InputError(`alasan wajib 5–500 huruf (panjang diterima: ${alasan.length}).`)
+
+  const hasil = await db(cfg, 'POST', 'rpc/agen_simpan_kontrak', {}, {
+    p_agent_kode: AGEN_KODE, p_id: id, p_user_id: userId, p_status: status, p_mulai: mulai, p_selesai: selesai,
+    p_link: link || null, p_catatan: catatan || null, p_alasan: alasan,
+  })
+  if (!hasil || hasil.success !== true) return { tersimpan: false, pesan: hasil?.msg ?? 'Database tidak mengirim hasil.' }
+  const pesan =
+    `<b>${escapeHtml(hasil.agen || 'Agen HRD (Claude)')}</b> ${hasil.baru ? 'MENAMBAH periode' : 'MENGUBAH'} kontrak\n` +
+    `${escapeHtml(hasil.nama || '-')} · ${escapeHtml(status)} ${escapeHtml(mulai)} s/d ${escapeHtml(selesai)}${link ? ' · ada tautan dokumen' : ''}\n` +
+    `Alasan: ${escapeHtml(alasan)}`
+  const notifikasi = await kirimTelegram(cfg, pesan)
+  return {
+    tersimpan: true, id: hasil.id, baru: Boolean(hasil.baru), nama: hasil.nama ?? null,
+    status, tanggal_mulai: mulai, tanggal_selesai: selesai, ada_tautan: Boolean(link),
+    atas_nama: hasil.agen, alasan, notifikasi_owner: notifikasi,
+  }
+}
+
 const JALANKAN_TOOL: Record<string, (cfg: HubAgenConfig, args: Baris) => Promise<unknown>> = {
   lembur_menunggu: lemburMenunggu,
   putuskan_lembur: putuskanLembur,
   peraturan_kantor: peraturanKantor,
+  daftar_kontrak: daftarKontrak,
+  kelengkapan_akun_baru: kelengkapanAkunBaru,
+  simpan_kontrak: simpanKontrak,
 }
 
 // ----------------------------------------------------------------------------

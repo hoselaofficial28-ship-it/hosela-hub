@@ -12,7 +12,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.hosela-hub-agen]
-# Connector MCP "Agen HRD (Claude)": tindakan terbatas (setujui/tolak lembur).
+# Connector MCP "Agen HRD (Claude)": tindakan terbatas (setujui/tolak lembur, kontrak karyawan).
 # Claude mengirim kunci sendiri (Authorization: Bearer <HOSELA_HUB_AGEN_KEY>),
 # bukan JWT Supabase; kunci dicek di dalam function (salah = 401, belum diisi = 503).
 verify_jwt = false

@@ -4827,3 +4827,29 @@ body:not(.phone-mode) .navbar .pc-nav-item[data-badge]::after{content:attr(data-
 /* Badge jumlah menunggu persetujuan di sidebar */
 body:not(.phone-mode) .navbar .pc-nav-badge{margin-left:auto;background:#dc2626;color:#fff;border-radius:10px;
  min-width:18px;height:18px;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
+
+/* ===== Kontrak karyawan (Owner & Finance, 26 Des 2026) ===== */
+.kontrak-ringkasan{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.kontrak-chip{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:#f1f5f9;color:#475569}
+.kontrak-chip-danger{background:#fee2e2;color:#b91c1c}
+.kontrak-chip-warn{background:#fef3c7;color:#b45309}
+.kontrak-chip-muted{background:#f1f5f9;color:#64748b}
+.kontrak-row{background:#fff;border:1px solid #e2e8f0;border-left:4px solid #cbd5e1;border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.kontrak-row.kontrak-ok{border-left-color:#16a34a}
+.kontrak-row.kontrak-warn{border-left-color:#d97706}
+.kontrak-row.kontrak-danger{border-left-color:#dc2626}
+.kontrak-row-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.kontrak-info{display:flex;flex-direction:column;min-width:0}
+.kontrak-info strong{font-size:15px}
+.kontrak-info span{font-size:12px;color:#64748b}
+.kontrak-sisa{font-size:12px;font-weight:700;white-space:nowrap;padding:3px 8px;border-radius:8px;background:#f1f5f9;color:#475569}
+.kontrak-sisa-ok{background:#dcfce7;color:#15803d}
+.kontrak-sisa-warn{background:#fef3c7;color:#b45309}
+.kontrak-sisa-danger{background:#fee2e2;color:#b91c1c}
+.kontrak-detail{font-size:13px;color:#334155;margin:8px 0}
+.kontrak-tag{font-size:11px;background:#e0e7ff;color:#3730a3;padding:1px 6px;border-radius:6px;margin-left:4px}
+.kontrak-aksi{display:flex;flex-wrap:wrap;gap:6px}
+.kontrak-riwayat{margin-top:10px;border-top:1px dashed #e2e8f0;padding-top:8px}
+.kontrak-riwayat-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0}
+.kontrak-form-error{color:#b91c1c;font-size:13px;min-height:1em;margin:6px 0}
+.kontrak-form-actions{display:flex;gap:8px;justify-content:flex-end}

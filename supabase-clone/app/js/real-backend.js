@@ -817,6 +817,32 @@
       return { success: true, data: r.data || [] };
     },
 
+    // Kontrak & masa training (migrasi 079). RPC menolak selain Owner/Finance.
+    getKontrakKaryawan: async function () {
+      var r = await window.sb.rpc('get_kontrak_karyawan');
+      if (r.error) return { success: false, msg: r.error.message, data: [] };
+      return { success: true, data: r.data || [] };
+    },
+
+    // args: [idPeriode|null, userId, status, mulai, selesai, link, catatan]
+    simpanKontrak: async function (args) {
+      var r = await window.sb.rpc('simpan_kontrak', {
+        p_id: args[0] || null, p_user_id: args[1], p_status: args[2], p_mulai: args[3], p_selesai: args[4],
+        p_link: args[5] || null, p_catatan: args[6] || null
+      });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+
+    // args: [userId, mulaiKontrak, selesaiKontrak, link, catatan] — Training ditutup, Kontrak baru dibuat (satu langkah di database).
+    loloskanTraining: async function (args) {
+      var r = await window.sb.rpc('loloskan_training', {
+        p_user_id: args[0], p_mulai: args[1], p_selesai: args[2], p_link: args[3] || null, p_catatan: args[4] || null
+      });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+
     saveOwnerJobdesk: async function (args) {
       var r = await window.sb.rpc('upsert_jobdesk_link', {
         p_bagian: args[0], p_jabatan: args[1], p_link: args[2]

@@ -9,14 +9,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261225a">
+<link rel="stylesheet" href="css/style.css?v=20261226a">
 
 
 
 
 
 
-<link rel="manifest" href="/manifest.webmanifest?v=20261225a">
+<link rel="manifest" href="/manifest.webmanifest?v=20261226a">
 <meta name="theme-color" content="#1557d8">
 <meta name="application-name" content="Hosela Hub">
 <meta name="mobile-web-app-capable" content="yes">
@@ -419,6 +419,28 @@
  <div class="nav-item active"><div class="nav-icon"></div><div class="nav-label" style="color:var(--blue)">Jobdesk</div></div>
  <div class="nav-item" onclick="goTo('s-pengumuman')"><div class="nav-icon"></div><div class="nav-label">Pengumuman</div></div>
  <div class="nav-item" onclick="goTo('s-ide')"><div class="nav-icon"></div><div class="nav-label">Ide Tim</div></div>
+ </div>
+</div>
+
+<!-- KONTRAK KARYAWAN (Owner & Finance) -->
+<div class="screen" id="s-kontrak">
+ <div class="statusbar"></div>
+ <div class="header"><div class="header-row"><button class="back-btn" onclick="goBack()">‹</button><div><h1>Kontrak Karyawan</h1><p>Khusus Owner &amp; Finance · urut paling dekat habis</p></div></div><div class="gold-line"></div></div>
+ <div class="content kontrak-page">
+  <section class="card" id="kontrak-form" hidden>
+   <div class="card-title"><div class="card-dot"></div><span id="kontrak-form-title">Data kontrak</span></div>
+   <div class="owner-form-grid">
+    <div class="form-group"><label class="form-label" for="kontrak-status">Status</label><select class="form-input" id="kontrak-status"><option value="TRAINING">Training</option><option value="KONTRAK">Kontrak</option></select></div>
+    <div class="form-group"><label class="form-label" for="kontrak-mulai">Tanggal mulai</label><input type="date" class="form-input" id="kontrak-mulai"></div>
+    <div class="form-group"><label class="form-label" for="kontrak-selesai">Tanggal selesai</label><input type="date" class="form-input" id="kontrak-selesai"></div>
+    <div class="form-group owner-form-span"><label class="form-label" for="kontrak-link">Tautan file kontrak (Google Drive)</label><input type="url" class="form-input" id="kontrak-link" placeholder="https://drive.google.com/file/d/..."></div>
+    <div class="form-group owner-form-span"><label class="form-label" for="kontrak-catatan">Catatan</label><input type="text" class="form-input" id="kontrak-catatan" maxlength="500" placeholder="Opsional"></div>
+   </div>
+   <p class="field-help" id="kontrak-form-help">File tetap di folder Drive "Kontrak Karyawan" (hanya Owner &amp; Desi). Perpanjang menambah periode baru; periode lama tetap tersimpan.</p>
+   <p class="kontrak-form-error" id="kontrak-form-error" role="alert"></p>
+   <div class="kontrak-form-actions"><button type="button" class="btn btn-secondary" onclick="tutupFormKontrak()">Batal</button><button type="button" class="btn btn-primary" id="kontrak-simpan-btn" onclick="simpanFormKontrak()">Simpan</button></div>
+  </section>
+  <div id="kontrak-list"></div>
  </div>
 </div>
 
@@ -1295,14 +1317,15 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="js/supabase-client.js"></script>
-<script src="js/photo-storage.js?v=20261225a"></script>
-<script src="js/real-backend.js?v=20261225a"></script>
-<script src="js/dashboard-reports.js?v=20261225a"></script>
-<script src="js/mock-backend.js?v=20261225a"></script>
-<script src="js/app.js?v=20261225a"></script>
-<script src="js/work-checklist.js?v=20261225a"></script>
-<script src="js/late-leave.js?v=20261225a"></script>
-<script src="js/payroll.js?v=20261225a"></script>
-<script src="js/preview.js?v=20261225a"></script>
+<script src="js/photo-storage.js?v=20261226a"></script>
+<script src="js/real-backend.js?v=20261226a"></script>
+<script src="js/dashboard-reports.js?v=20261226a"></script>
+<script src="js/mock-backend.js?v=20261226a"></script>
+<script src="js/app.js?v=20261226a"></script>
+<script src="js/work-checklist.js?v=20261226a"></script>
+<script src="js/late-leave.js?v=20261226a"></script>
+<script src="js/kontrak.js?v=20261226a"></script>
+<script src="js/payroll.js?v=20261226a"></script>
+<script src="js/preview.js?v=20261226a"></script>
 </body>
 </html>

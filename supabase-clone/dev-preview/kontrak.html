@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pratinjau — Kontrak Karyawan</title>
+<link rel="stylesheet" href="/css/style.css?v=pratinjau">
+<style>
+ /* Pratinjau lokal: DATA CONTOH, tidak tersambung ke Supabase, tidak menyimpan apa pun. */
+ body{background:#f0f4f8}
+ .pv-bar{position:fixed;top:6px;left:6px;right:52px;z-index:300;display:flex;gap:5px;flex-wrap:wrap;align-items:center;font:700 11px/1.2 Arial,sans-serif}
+ .pv-bar b{background:#92400e;color:#fff;padding:6px 8px;border-radius:999px}
+ #pv-error{position:fixed;inset:auto 8px 60px 8px;z-index:500;background:#fff1f0;color:#b42318;border:1px solid #fecdca;font:600 12px/1.4 Arial,sans-serif;padding:10px;border-radius:8px;display:none;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<nav class="pv-bar" id="pv-bar"><b>PRATINJAU · DATA CONTOH (bukan data asli)</b></nav>
+<div id="layar"></div>
+<div class="toast" id="toast"></div>
+<div id="pv-error"></div>
+<script>
+(async function () {
+ 'use strict';
+ var q = new URLSearchParams(location.search);
+ if (q.get('bersih')) document.getElementById('pv-bar').remove();
+ function tampilError(e) { var box = document.getElementById('pv-error'); box.style.display = 'block'; box.textContent = 'Pratinjau error: ' + (e && e.stack ? e.stack : e); }
+ window.addEventListener('error', function (ev) { tampilError(ev.error || ev.message); });
+ try {
+  var html = await fetch('/index.html').then(function (r) { return r.text(); });
+  // Layar Kontrak ASLI dari index.html.
+  var a = html.indexOf('<div class="screen" id="s-kontrak">');
+  var b = html.indexOf('<!-- STAFF LIST -->', a);
+  if (a < 0 || b < 0) throw new Error('Layar s-kontrak tidak ketemu di index.html');
+  document.getElementById('layar').innerHTML = html.slice(a, b);
+  document.getElementById('s-kontrak').classList.add('active');
+
+  // ---- server palsu (DATA CONTOH) ----
+  var hariIni = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  function geser(n) { var d = new Date(hariIni + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  var data = [
+   { userId: 'c1', nama: 'Contoh Karyawan A', bagian: 'Live', jabatan: 'Host Live', riwayat: [
+     { id: 'k1b', status: 'KONTRAK', tanggalMulai: geser(-170), tanggalSelesai: geser(-3), link: 'https://drive.google.com/file/d/contoh-a', sumber: 'MANUAL' },
+     { id: 'k1a', status: 'TRAINING', tanggalMulai: geser(-260), tanggalSelesai: geser(-171), link: null, sumber: 'MANUAL' }] },
+   { userId: 'c2', nama: 'Contoh Karyawan B', bagian: 'Packing', jabatan: 'Admin Packing 1', riwayat: [
+     { id: 'k2a', status: 'TRAINING', tanggalMulai: geser(-80), tanggalSelesai: geser(10), link: null, sumber: 'OTOMATIS', catatan: 'Masa training otomatis 3 bulan untuk akun baru' }] },
+   { userId: 'c3', nama: 'Contoh Karyawan C', bagian: 'Ecommerce', jabatan: 'Admin Ecommerce', riwayat: [
+     { id: 'k3a', status: 'KONTRAK', tanggalMulai: geser(-20), tanggalSelesai: geser(186), link: 'https://drive.google.com/file/d/contoh-c', sumber: 'AGEN' }] },
+   { userId: 'c4', nama: 'Contoh Karyawan D', bagian: 'Packing', jabatan: 'Admin Packing 2', riwayat: [] },
+  ];
+  function susun() {
+   return data.map(function (d) {
+    var k = d.riwayat[0] || null;
+    var sisa = k ? Math.round((Date.parse(k.tanggalSelesai) - Date.parse(hariIni)) / 86400000) : null;
+    return { userId: d.userId, nama: d.nama, bagian: d.bagian, jabatan: d.jabatan, kontrak: k, sisaHari: sisa, riwayat: d.riwayat };
+   }).sort(function (x, y) { return (x.sisaHari == null ? 1e9 : x.sisaHari) - (y.sisaHari == null ? 1e9 : y.sisaHari); });
+  }
+  window.gasCall = function (aksi, args, ok) {
+   setTimeout(function () {
+    if (aksi === 'getKontrakKaryawan') return ok({ success: true, data: susun() });
+    if (aksi === 'simpanKontrak') {
+     var d = data.filter(function (x) { return x.userId === args[1]; })[0];
+     var baris = { id: args[0] || ('baru-' + Date.now()), status: args[2], tanggalMulai: args[3], tanggalSelesai: args[4], link: args[5] || null, catatan: args[6] || null, sumber: 'MANUAL' };
+     if (args[0]) d.riwayat = d.riwayat.map(function (r) { return r.id === args[0] ? baris : r; });
+     else d.riwayat.unshift(baris);
+     d.riwayat.sort(function (x, y) { return x.tanggalMulai < y.tanggalMulai ? 1 : -1; });
+     return ok({ success: true, msg: 'Data kontrak tersimpan', id: baris.id });
+    }
+    if (aksi === 'loloskanTraining') {
+     var o = data.filter(function (x) { return x.userId === args[0]; })[0];
+     var tr = o.riwayat[0];
+     if (!tr || tr.status !== 'TRAINING') return ok({ success: false, msg: 'Karyawan ini tidak sedang Training' });
+     if (args[1] <= tr.tanggalMulai) return ok({ success: false, msg: 'Tanggal mulai kontrak harus sesudah tanggal mulai training' });
+     var tutup = new Date(args[1] + 'T00:00:00Z'); tutup.setUTCDate(tutup.getUTCDate() - 1);
+     tutup = tutup.toISOString().slice(0, 10);
+     if (tr.tanggalSelesai > tutup) tr.tanggalSelesai = tutup;
+     o.riwayat.unshift({ id: 'lolos-' + Date.now(), status: 'KONTRAK', tanggalMulai: args[1], tanggalSelesai: args[2], link: args[3] || null, catatan: args[4] || 'Lolos training lebih cepat', sumber: 'MANUAL' });
+     return ok({ success: true, msg: 'Karyawan diloloskan jadi Kontrak' });
+    }
+    ok({ success: false, msg: 'aksi tidak dikenal di pratinjau: ' + aksi });
+   }, 250);
+  };
+  window.showToast = function (m) { var t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); setTimeout(function () { t.classList.remove('show'); }, 2500); };
+
+  await new Promise(function (ok, gagal) { var s = document.createElement('script'); s.src = '/js/kontrak.js?v=pratinjau'; s.onload = ok; s.onerror = function () { gagal(new Error('kontrak.js gagal dimuat')); }; document.body.appendChild(s); });
+  loadKontrakKaryawan();
+  if (q.get('form')) setTimeout(function () { bukaFormKontrak('c2', null); }, 400);
+  if (q.get('loloskan')) setTimeout(function () { bukaFormLoloskan('c2'); }, 400);
+ } catch (e) { tampilError(e); }
+})();
+</script>
+</body>
+</html>
