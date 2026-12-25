@@ -16,3 +16,8 @@ supabase-clone/tools/
 AGENTS.md
 AGENTS.md.txt
 CLAUDE.md
+
+# File rahasia lokal (kunci MCP, catatan akun, token Vercel): JANGAN ikut terunggah.
+# Pola tanpa garis miring berlaku di folder mana pun.
+.env*
+*.local.md
