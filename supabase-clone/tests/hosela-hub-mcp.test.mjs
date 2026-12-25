@@ -32,6 +32,11 @@ const profiles = [
   { id: U(12), nama: 'Uji Owner', bagian: 'Owner', jabatan: 'Owner', status: 'AKTIF', tgl_masuk: null, nonaktif_at: null },
   { id: U(13), nama: 'Uji Finance', bagian: 'Finance', jabatan: 'Finance', status: 'AKTIF', tgl_masuk: null, nonaktif_at: null },
   { id: U(14), nama: 'Uji Nonaktif', bagian: 'Gudang', jabatan: 'Staff', status: 'NONAKTIF', tgl_masuk: null, nonaktif_at: '2026-11-30T20:00:00+00:00' },
+  // Akun dibuat 25 Des 00.30 WIB (24 Des UTC): tanggal 24 belum boleh dianggap absen.
+  { id: U(15), nama: 'Uji L Akun Baru', bagian: 'Gudang', jabatan: 'Staff', status: 'AKTIF', tgl_masuk: null, nonaktif_at: null, created_at: '2026-12-24T17:30:00+00:00' },
+  { id: U(16), nama: 'Uji M Siang Kosong', bagian: 'Live', jabatan: 'Host', status: 'AKTIF', tgl_masuk: null, nonaktif_at: null },
+  // ID sama dengan AKUN_TES (akun tes pemilik): tidak pernah Absen otomatis.
+  { id: '7d1e3f88-1b10-4486-9361-e38211376330', nama: 'Uji N Akun Tes', bagian: 'Digital Marketing', jabatan: 'Staff', status: 'AKTIF', tgl_masuk: null, nonaktif_at: null },
 ];
 let urut = 0;
 const ev = (user, tanggal, jam, tipe, status = 'DITERIMA') => ({ id: `ev${++urut}`, user_id: U(user), tanggal, jam, tipe, status, source: 'CAMERA', catatan: null, created_at: `2026-12-24T00:00:${String(urut).padStart(2, '0')}Z` });
@@ -60,7 +65,8 @@ const leave_requests = [
   { user_id: U(10), tanggal: TGL, jenis: 'IZIN', keterangan: 'Masih menunggu', status: 'MENUNGGU' },
 ];
 const holidays = [{ tanggal: '2026-12-25', nama: 'Hari Natal', difasilitasi: true }];
-const jadwal = { [U(7)]: [{ shift_id: 's2', shift_name: 'Shift Siang', jam_masuk: '12:00:00', jam_pulang: '20:00:00', sumber: 'PENEMPATAN' }] };
+const siang = [{ shift_id: 's2', shift_name: 'Shift Siang', jam_masuk: '12:00:00', jam_pulang: '20:00:00', sumber: 'PENEMPATAN' }];
+const jadwal = { [U(7)]: siang, [U(16)]: siang };
 const tabel = { profiles, attendance_events, attendance_details, attendance_anomalies, leave_requests, holidays };
 
 // ------------------------------------------------- PostgREST palsu (GET saja)
@@ -199,7 +205,7 @@ try {
   // ------------------------------------------------- daftar_karyawan
   const dk = isiTool(await panggilTool('daftar_karyawan', {}));
   assert.equal(dk.filter_status, 'AKTIF');
-  assert.equal(dk.jumlah, 13);
+  assert.equal(dk.jumlah, 16);
   assert.deepEqual(dk.karyawan.map((k) => k.nama), dk.karyawan.map((k) => k.nama).slice().sort((a, b) => a.localeCompare(b)), 'urut nama');
   assert.ok(dk.karyawan.every((k) => !('gaji_bulanan' in k) && !('email' in k)), 'daftar karyawan tidak memuat gaji/email');
   const qProfil = panggilanDb.filter((c) => c.path.endsWith('/profiles')).map((c) => decodeURIComponent(c.query));
@@ -209,14 +215,14 @@ try {
   const dkNon = isiTool(await panggilTool('daftar_karyawan', { status: 'nonaktif' }));
   assert.deepEqual(dkNon.karyawan.map((k) => k.nama), ['Uji Nonaktif']);
   assert.equal(dkNon.karyawan[0].nonaktif_sejak, '2026-12-01', 'tanggal nonaktif dikonversi ke WIB');
-  assert.equal(isiTool(await panggilTool('daftar_karyawan', { status: 'SEMUA' })).jumlah, 14);
+  assert.equal(isiTool(await panggilTool('daftar_karyawan', { status: 'SEMUA' })).jumlah, 17);
   const salahStatus = await panggilTool('daftar_karyawan', { status: 'PECAT' });
   assert.equal(salahStatus.isError, true);
   assert.match(salahStatus.content[0].text, /PECAT/);
 
   tanpaKolomTglMasuk = true; // cadangan sama seperti aplikasi bila kolom tgl_masuk belum ada
   const dkLama = isiTool(await panggilTool('daftar_karyawan', {}));
-  assert.equal(dkLama.jumlah, 13);
+  assert.equal(dkLama.jumlah, 16);
   assert.equal(dkLama.karyawan[0].tgl_masuk, null);
   tanpaKolomTglMasuk = false;
 
@@ -227,7 +233,7 @@ try {
   assert.deepEqual(rk.hari_libur, []);
   const per = Object.fromEntries(rk.karyawan.map((k) => [k.nama, k]));
   assert.ok(!per['Uji Owner'] && !per['Uji Finance'] && !per['Uji Nonaktif'], 'Owner/Finance/nonaktif tidak ikut rekap');
-  assert.equal(rk.jumlah_karyawan, 11);
+  assert.equal(rk.jumlah_karyawan, 14);
   const harapan = {
     'Uji A Lengkap': 'Hadir lengkap',
     'Uji B Telat': 'Telat',
@@ -238,8 +244,11 @@ try {
     'Uji G Shift Siang': 'Hadir lengkap',
     'Uji H Izin Telat': 'Izin datang terlambat',
     'Uji I Belum Mulai': 'Belum ada data',
-    'Uji J Kosong': 'Belum ada data',
+    'Uji J Kosong': 'Absen', // hari kerja tanpa tap, jam pulang sudah lewat
     'Uji K Lembur': 'Lembur',
+    'Uji L Akun Baru': 'Belum ada data', // akun belum ada pada tanggal itu
+    'Uji M Siang Kosong': 'Absen',
+    'Uji N Akun Tes': 'Belum ada data', // akun tes dikecualikan
   };
   for (const [nama, status] of Object.entries(harapan)) assert.equal(per[nama].status, status, nama);
   assert.equal(per['Uji A Lengkap'].jam_masuk, '07:55:10');
@@ -256,10 +265,49 @@ try {
   assert.equal(per['Uji I Belum Mulai'].jam_masuk, null);
   assert.match(per['Uji I Belum Mulai'].catatan, /2026-12-26/);
   assert.equal(per['Uji K Lembur'].lembur, true);
+  assert.match(per['Uji J Kosong'].catatan, /Absen otomatis: tidak ada tap sampai jam pulang 18:00/);
+  assert.match(per['Uji M Siang Kosong'].catatan, /jam pulang 20:00/, 'jam pulang mengikuti shift');
+  assert.equal(per['Uji D Absen'].catatan, null, 'absen resmi dari rekap tidak ditandai otomatis');
+  assert.equal(per['Uji L Akun Baru'].catatan, null);
   assert.deepEqual(rk.ringkasan_status, {
-    'Hadir lengkap': 2, Telat: 1, 'Sakit disetujui': 1, Absen: 1, 'Tap anomali': 1, Ditolak: 1,
-    'Izin datang terlambat': 1, 'Belum ada data': 2, Lembur: 1,
+    'Hadir lengkap': 2, Telat: 1, 'Sakit disetujui': 1, Absen: 3, 'Tap anomali': 1, Ditolak: 1,
+    'Izin datang terlambat': 1, 'Belum ada data': 3, Lembur: 1,
   });
+  // Hanya tap ditolak: sampai H+1 12.00 WIB tetap "Ditolak" dengan batas koreksi.
+  assert.equal(per['Uji F Ditolak'].catatan, 'Tap ditolak. Batas koreksi 2026-12-25 12:00 WIB; lewat itu tanpa koreksi menjadi Absen.');
+  assert.equal(per['Uji N Akun Tes'].catatan, null);
+
+  // Hari ini: Absen otomatis baru muncul setelah jam pulang jadwal masing-masing.
+  async function rekapPadaJam(isoUtc, tanggal) {
+    const h = createMcpHandler({ accessKey: KUNCI, supabaseUrl: SUPABASE_URL, serviceKey: SERVICE_KEY, fetchImpl: fetchPalsu, now: () => new Date(isoUtc) });
+    const r = await h(new Request('http://x/mcp', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${KUNCI}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'rekap_absensi_harian', arguments: tanggal ? { tanggal } : {} } }),
+    }));
+    const isi = isiTool((await r.json()).result);
+    assert.equal(isi.tanggal, TGL);
+    rekapPadaJam.terakhir = isi;
+    return Object.fromEntries(isi.karyawan.map((k) => [k.nama, k.status]));
+  }
+  let jam = await rekapPadaJam('2026-12-24T10:59:00Z'); // 17.59 WIB
+  assert.equal(jam['Uji J Kosong'], 'Belum ada data', 'sebelum jam pulang belum absen');
+  jam = await rekapPadaJam('2026-12-24T11:00:00Z'); // 18.00 WIB
+  assert.equal(jam['Uji J Kosong'], 'Absen');
+  assert.equal(jam['Uji M Siang Kosong'], 'Belum ada data', 'shift siang pulang 20.00');
+  assert.equal(jam['Uji B Telat'], 'Telat', 'yang sudah tap tidak berubah');
+  jam = await rekapPadaJam('2026-12-24T13:00:00Z'); // 20.00 WIB
+  assert.equal(jam['Uji M Siang Kosong'], 'Absen');
+  assert.equal(jam['Uji N Akun Tes'], 'Belum ada data');
+  // Batas koreksi tap ditolak: 25 Des 11.59 WIB masih Ditolak, 12.00 WIB jadi Absen.
+  jam = await rekapPadaJam('2026-12-25T04:59:00Z', TGL);
+  assert.equal(jam['Uji F Ditolak'], 'Ditolak');
+  jam = await rekapPadaJam('2026-12-25T05:00:00Z', TGL);
+  assert.equal(jam['Uji F Ditolak'], 'Absen');
+  const f = rekapPadaJam.terakhir.karyawan.find((k) => k.nama === 'Uji F Ditolak');
+  assert.equal(f.catatan, 'Absen otomatis: tap ditolak dan tidak ada koreksi sampai 2026-12-25 12:00 WIB.');
+  assert.equal(f.tap_ditolak, 1, 'jumlah tap ditolak tetap terlihat');
+  assert.equal(jam['Uji E Anomali'], 'Tap anomali', 'anomali menunggu tidak diubah');
 
   const rkMinggu = isiTool(await panggilTool('rekap_absensi_harian', { tanggal: MINGGU }));
   assert.equal(rkMinggu.hari, 'Minggu');
@@ -267,6 +315,7 @@ try {
 
   const rkLibur = isiTool(await panggilTool('rekap_absensi_harian', { tanggal: '2026-12-25' }));
   assert.deepEqual(rkLibur.hari_libur, [{ nama: 'Hari Natal', difasilitasi: true }]);
+  assert.equal(rkLibur.karyawan.find((k) => k.nama === 'Uji J Kosong').status, 'Belum ada data', 'libur difasilitasi bukan hari kerja');
   assert.equal(isiTool(await panggilTool('rekap_absensi_harian', {})).tanggal, '2026-12-25', 'tanpa tanggal = hari ini WIB');
 
   for (const salah of ['2026-02-30', '24-12-2026', 'kemarin']) {

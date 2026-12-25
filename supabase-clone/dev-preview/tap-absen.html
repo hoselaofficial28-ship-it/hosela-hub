@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pratinjau — Hasil tap absensi</title>
+<link rel="stylesheet" href="/css/style.css?v=pratinjau">
+<style>
+ /* Pratinjau lokal: DATA CONTOH, tidak tersambung ke Supabase, tidak menyimpan apa pun. */
+ body{background:#f0f4f8}
+ .pv-bar{position:fixed;top:6px;left:6px;right:52px;z-index:300;display:flex;gap:5px;flex-wrap:wrap;align-items:center;
+  font:700 11px/1.2 Arial,sans-serif}
+ .pv-bar b{background:#92400e;color:#fff;padding:6px 8px;border-radius:999px}
+ .pv-bar a{background:#fff7ed;color:#92400e;padding:6px 9px;border-radius:999px;text-decoration:none;border:1px solid #fed7aa}
+ .pv-bar a.on{background:#fde68a}
+ #pv-error{position:fixed;inset:auto 8px 60px 8px;z-index:500;background:#fff1f0;color:#b42318;border:1px solid #fecdca;
+  font:600 12px/1.4 Arial,sans-serif;padding:10px;border-radius:8px;display:none;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<nav class="pv-bar" id="pv-bar"><b>PRATINJAU · DATA CONTOH</b>
+ <a href="?skenario=berhasil">Tap berhasil</a>
+ <a href="?skenario=radius">Ditolak: di luar radius</a>
+ <a href="?skenario=sudah">Ditolak: sudah tercatat</a>
+ <a href="?skenario=putus">Koneksi putus</a>
+</nav>
+<div id="layar"></div>
+<div class="toast" id="toast"></div>
+<div id="pv-error"></div>
+<script>
+(async function () {
+ 'use strict';
+ var q = new URLSearchParams(location.search);
+ var skenario = q.get('skenario') || 'berhasil';
+ if (q.get('bersih')) document.getElementById('pv-bar').remove();
+ document.querySelectorAll('.pv-bar a').forEach(function (a) { if (a.getAttribute('href') === '?skenario=' + skenario) a.className = 'on'; });
+ function tampilError(e) {
+  var box = document.getElementById('pv-error');
+  box.style.display = 'block';
+  box.textContent = 'Pratinjau error: ' + (e && e.stack ? e.stack : e);
+ }
+ window.addEventListener('error', function (ev) { tampilError(ev.error || ev.message); });
+
+ try {
+  var teks = await Promise.all([fetch('/index.html').then(function (r) { return r.text(); }), fetch('/js/app.js').then(function (r) { return r.text(); })]);
+  var html = teks[0], app = teks[1];
+  // Layar kamera ASLI dari index.html.
+  var a = html.indexOf('<div class="screen" id="s-absensi-camera">');
+  var b = html.indexOf('<!-- SUBMIT IZIN -->', a);
+  if (a < 0 || b < 0) throw new Error('Layar s-absensi-camera tidak ketemu di index.html');
+  document.getElementById('layar').innerHTML = html.slice(a, b);
+  document.getElementById('s-absensi-camera').classList.add('active');
+
+  // ---- pengganti fungsi di luar bagian kamera (tanpa jaringan) ----
+  var pad = function (n) { return String(n).padStart(2, '0'); };
+  var jamServer = function () { var d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + '.204118'; };
+  window.currentUser = { id: 'u-demo', nama: 'Rina Contoh', bagian: 'Packing', jabatan: 'Admin Packing', legacyId: 'K-014' };
+  window.CAMERA_UNMIRROR = true;
+  window.esc = function (s) { return (s || '').replace(/'/g, "\\'"); };
+  window.htmlEscape = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (ch) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]; }); };
+  window.uiIcon = function () { return ''; };
+  ['cacheClear', 'cacheClearAction', 'clearAttendanceMatrixCache', 'refreshAttendanceMatrixIfOpen', 'cekShiftPopupAbsen', 'goBack', 'goTo', 'openAttendancePhoto']
+   .forEach(function (nama) { window[nama] = function () {}; });
+  window.attendanceMonthKey = function (d) { d = d || new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
+  window.photoStorageEnabled = function () { return false; };
+  window.photoStorageConfigured = function () { return false; };
+
+  // ---- server palsu sesuai skenario ----
+  var rows = skenario === 'sudah' ? [{ id: 'ev-0', tipe: 'MASUK', status: 'DITERIMA', jam: '07:52:10.511203', distance: 28, jarak: 28, catatan: 'Dalam radius kantor' }] : [];
+  function jawabSubmit(args) {
+   var tipe = args[2];
+   if (skenario === 'berhasil') {
+    var r = { id: 'ev-1', tipe: tipe, status: 'DITERIMA', jam: jamServer(), distance: 34, jarak: 34, catatan: 'Dalam radius kantor' };
+    rows.unshift(r);
+    return { success: true, id: 'ev-1', status: 'DITERIMA', distance: 34, radius: 120, msg: 'Absensi diterima' };
+   }
+   if (skenario === 'radius') {
+    rows.unshift({ id: 'ev-2', tipe: tipe, status: 'DITOLAK', jam: jamServer(), distance: 286, jarak: 286, catatan: 'Di luar radius kantor' });
+    return { success: false, id: 'ev-2', status: 'DITOLAK', distance: 286, radius: 120, msg: 'Absensi ditolak karena di luar radius kantor.' };
+   }
+   if (skenario === 'sudah') return { success: false, status: 'DITOLAK', code: 'DUPLICATE_TAP', msg: 'Absensi ' + tipe.toLowerCase() + ' hari ini sudah tercatat.' };
+   return null;
+  }
+  window.gasCall = function (action, args, ok, gagal) {
+   setTimeout(function () {
+    if (action === 'submitAbsensiCamera') {
+     if (skenario === 'putus') { if (gagal) gagal(new Error('Failed to fetch')); return; }
+     ok(jawabSubmit(args));
+     return;
+    }
+    if (action === 'getAbsensiCameraToday') { ok({ success: true, data: rows.slice() }); return; }
+    if (action === 'getShiftSaya') { ok({ success: true, shift: { nama: 'Shift Pagi', jamMasuk: '08:00', jamPulang: '18:00' }, bolehGanti: false }); return; }
+    if (action === 'notifyAttendanceTelegram') { ok({ success: true }); return; }
+    ok({ success: false, msg: 'Pratinjau: aksi ' + action + ' tidak dipakai' });
+   }, action === 'submitAbsensiCamera' ? 450 : 120);
+  };
+
+  // ---- kode ASLI bagian kamera dari app/js/app.js ----
+  function potong(dari, sampai) {
+   var i = app.indexOf(dari), j = app.indexOf(sampai, i + 1);
+   if (i < 0 || j < 0) throw new Error('Potongan app.js tidak ketemu: ' + dari);
+   return app.slice(i, j);
+  }
+  (0, eval)(potong('var _attendanceStream = null;', 'var _ownerAbsensiCache = {};'));
+  (0, eval)(potong('function showToast(', 'function openInitialLogin(')); // toast asli
+
+  // ---- keadaan seperti sesudah wajah tertangkap ----
+  masukLayarPenuhKamera();
+  var c = document.createElement('canvas'); c.width = 480; c.height = 640;
+  var g = c.getContext('2d');
+  var bg = g.createLinearGradient(0, 0, 0, 640); bg.addColorStop(0, '#9fb3c8'); bg.addColorStop(1, '#52677d');
+  g.fillStyle = bg; g.fillRect(0, 0, 480, 640);
+  g.fillStyle = '#e8c4a0'; g.beginPath(); g.ellipse(240, 270, 92, 118, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#2f3b4c'; g.beginPath(); g.ellipse(240, 610, 210, 170, 0, Math.PI, 0); g.fill();
+  g.fillStyle = '#1f2937'; g.beginPath(); g.ellipse(240, 190, 100, 60, 0, Math.PI, 0); g.fill();
+  _attendancePhotoData = c.toDataURL('image/jpeg', 0.8);
+  _camSudahAmbil = true;
+  var video = document.getElementById('attendance-video'); if (video) video.style.display = 'none';
+  var img = document.getElementById('attendance-photo-preview'); img.src = _attendancePhotoData; img.style.display = 'block';
+  _attendanceLocation = { lat: -6.2, lng: 106.8, accuracy: 12 };
+  updateAttendanceLocationStatus('Lokasi siap. Akurasi sekitar 12 m.', 'ok');
+  setCamState('verified', 'Verifikasi berhasil');
+  tampilkanKartuAbsen('Menunggu pilihan');
+  document.getElementById('cam-submit').hidden = false;
+  loadAttendanceToday();
+  loadShiftSaya();
+  // Jalankan skenario: karyawan menekan "Absen Masuk".
+  if (!q.get('diam')) setTimeout(function () { kirimAbsenDariKamera('MASUK'); }, 500);
+ } catch (e) { tampilError(e); }
+})();
+</script>
+</body>
+</html>

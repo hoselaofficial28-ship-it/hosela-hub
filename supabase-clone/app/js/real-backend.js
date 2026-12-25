@@ -1267,6 +1267,101 @@
     return found || { jam_masuk: '08:00:00', jam_pulang: '18:00:00' };
   }
 
+  // ===== Absen otomatis (25 Des 2026, permintaan Ko) =====
+  // Hari kerja tanpa catatan apa pun langsung tampil "Absen" begitu jam pulang
+  // jadwalnya lewat, tanpa menunggu "Proses ke Rekap Resmi". Hari kerja mengikuti
+  // proses rekap gaji (process_absensi_app_to_rekap): bukan Minggu, bukan libur
+  // difasilitasi, Owner/Finance tidak dihitung, tanggal sebelum tgl_masuk tidak
+  // dihitung. Tambahan: tanggal sebelum akun dibuat tidak dianggap absen.
+  // Hanya tampilan: database dan gaji tidak diubah dari sini.
+  var WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+  // ----- Pengaturan aturan absensi (mudah diubah) -----
+  // Akun tes = bukan karyawan sungguhan: tidak pernah dianggap Absen otomatis.
+  // Tambah/hapus ID profil di sini. Daftar yang SAMA ada di
+  // supabase/functions/hosela-hub-mcp/mcp.ts (AKUN_TES); tes memastikan keduanya sama.
+  var AKUN_TES = {
+    '7d1e3f88-1b10-4486-9361-e38211376330': 'Jaya (akun tes pemilik)'
+  };
+  // Hari kerja yang hanya punya tap DITOLAK tetap tampil "Ditolak" sampai batas
+  // koreksi (H+1 jam 12:00 WIB). Lewat batas tanpa koreksi (Owner memperbaiki
+  // lewat Kelola Kehadiran) = Absen. Hitungan gaji tidak berubah: rekap gaji
+  // sudah menganggap hari tanpa tap masuk diterima sebagai absen.
+  var BATAS_KOREKSI = { hariSesudah: 1, jam: '12:00' };
+
+  function attendanceWibNow(nowMs) {
+    var wib = new Date((typeof nowMs === 'number' ? nowMs : Date.now()) + WIB_OFFSET_MS);
+    return { tanggal: wib.toISOString().slice(0, 10), menit: wib.getUTCHours() * 60 + wib.getUTCMinutes() };
+  }
+
+  function attendanceWibDate(value) {
+    if (!value) return '';
+    var t = new Date(value).getTime();
+    return isFinite(t) ? new Date(t + WIB_OFFSET_MS).toISOString().slice(0, 10) : '';
+  }
+
+  // Sel kosong = kalender akan menulis "Belum ada data".
+  function attendanceCellEmpty(cell) {
+    if (!cell) return true;
+    return !cell.masuk && !cell.pulang && !cell.absen && !cell.telat && !cell.lembur && !cell.anomali &&
+      !cell.rejected && !cell.leaveApproved && !cell.izinTelat && !(cell.rows && cell.rows.length);
+  }
+
+  // Batas koreksi untuk tanggal dateKey, contoh "2026-12-25 12:00" (WIB).
+  function attendanceBatasKoreksi(dateKey) {
+    var p = dateKey.split('-');
+    var hari = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + BATAS_KOREKSI.hariSesudah)).toISOString().slice(0, 10);
+    return hari + ' ' + BATAS_KOREKSI.jam;
+  }
+
+  function attendanceLewatBatas(batas, now) {
+    var tanggal = batas.slice(0, 10), menit = attendanceMinutes(batas.slice(11));
+    if (tanggal !== now.tanggal) return tanggal < now.tanggal;
+    return menit !== null && now.menit >= menit;
+  }
+
+  // Hanya ada tap DITOLAK (tanpa tap diterima, izin, atau anomali).
+  function attendanceHanyaTapDitolak(cell) {
+    return !!(cell && cell.rejected && !cell.masuk && !cell.pulang && !cell.leaveApproved && !cell.anomali && !cell.izinTelat);
+  }
+
+  function attendanceJamPulangLewat(dateKey, jadwalPulang, now) {
+    if (dateKey < now.tanggal) return true;
+    if (dateKey > now.tanggal) return false;
+    var pulang = attendanceMinutes(jadwalPulang);
+    return pulang !== null && now.menit >= pulang;
+  }
+
+  function attendanceAutoAbsen(user, bulanKey, totalDays, scheduleMap, holidaySet, now) {
+    if (user.bagian === 'Owner' || user.bagian === 'Finance' || AKUN_TES[user.id]) return;
+    var akunDibuat = attendanceWibDate(user.createdAt);
+    for (var day = 1; day <= totalDays; day++) {
+      var dateKey = bulanKey + '-' + String(day).padStart(2, '0');
+      if (user.tglMasuk && dateKey < user.tglMasuk) continue;
+      if (akunDibuat && dateKey < akunDibuat) continue;
+      if (new Date(dateKey + 'T12:00:00').getDay() === 0 || holidaySet[dateKey]) continue;
+      var ada = user.days[day];
+      if (attendanceHanyaTapDitolak(ada)) {
+        ada.batasKoreksi = attendanceBatasKoreksi(dateKey);
+        if (attendanceLewatBatas(ada.batasKoreksi, now)) {
+          ada.rejected = false; // kalender membaca "Ditolak" sebelum "Absen"
+          ada.absen = true;
+          ada.absenOtomatis = true;
+          ada.absenSebab = 'TAP_DITOLAK';
+        }
+        continue;
+      }
+      if (!attendanceCellEmpty(ada)) continue;
+      var schedule = scheduleMap[user.id + '|' + dateKey] || { jamPulang: '18:00' };
+      var jadwalPulang = attendanceTime(schedule.jamPulang).substring(0, 5) || '18:00';
+      if (!attendanceJamPulangLewat(dateKey, jadwalPulang, now)) continue;
+      var cell = attendanceDayCell(user, day);
+      cell.absen = true;
+      cell.absenOtomatis = true;
+      cell.absenSebab = 'TANPA_TAP';
+    }
+  }
+
   async function buildAttendanceMatrix(bulanKey, targetUserId) {
     bulanKey = String(bulanKey || '');
     if (!/^\d{4}-\d{2}$/.test(bulanKey)) return { success: false, msg: 'Bulan tidak valid' };
@@ -1276,7 +1371,7 @@
     var endKey = end.getFullYear() + '-' + String(end.getMonth() + 1).padStart(2, '0') + '-' + String(end.getDate()).padStart(2, '0');
 
     function profilesForMatrix(withStartDate) {
-      var query = window.sb.from('profiles').select(withStartDate ? 'id,nama,bagian,jabatan,tgl_masuk' : 'id,nama,bagian,jabatan').eq('status', 'AKTIF').order('nama');
+      var query = window.sb.from('profiles').select(withStartDate ? 'id,nama,bagian,jabatan,tgl_masuk,created_at' : 'id,nama,bagian,jabatan,created_at').eq('status', 'AKTIF').order('nama');
       return targetUserId ? query.eq('id', targetUserId) : query.not('bagian', 'in', '(Owner,Finance)');
     }
     var results = await Promise.all([
@@ -1286,7 +1381,8 @@
       window.sb.from('attendance_anomalies').select('id,user_id,tanggal,tipe,status').gte('tanggal', start).lte('tanggal', endKey).eq('status', 'MENUNGGU'),
       window.sb.rpc('get_employee_schedule_month', { p_bulan: bulanKey, p_user_id: targetUserId || null }),
       window.sb.rpc('get_late_leave_calendar', { p_bulan: bulanKey }),
-      window.sb.from('leave_requests').select('user_id,tanggal,jenis,keterangan,status').eq('status', 'DISETUJUI').gte('tanggal', start).lte('tanggal', endKey)
+      window.sb.from('leave_requests').select('user_id,tanggal,jenis,keterangan,status').eq('status', 'DISETUJUI').gte('tanggal', start).lte('tanggal', endKey),
+      window.sb.from('holidays').select('tanggal,difasilitasi').gte('tanggal', start).lte('tanggal', endKey)
     ]);
     // Frontend bisa terbit beberapa menit sebelum migration tanggal masuk.
     // Selama kolom belum ada, kalender lama tetap dapat dibaca.
@@ -1296,7 +1392,7 @@
     var failed = results.find(function (x) { return x.error; });
     if (failed) return { success: false, msg: failed.error.message };
 
-    var users = (results[0].data || []).map(function (p) { return { id: p.id, nama: p.nama, bagian: p.bagian, jabatan: p.jabatan, tglMasuk: p.tgl_masuk || '', days: {} }; });
+    var users = (results[0].data || []).map(function (p) { return { id: p.id, nama: p.nama, bagian: p.bagian, jabatan: p.jabatan, tglMasuk: p.tgl_masuk || '', createdAt: p.created_at || '', days: {} }; });
     var userMap = {};
     users.forEach(function (u) { userMap[u.id] = u; });
     var totalMasuk = 0, totalPulang = 0;
@@ -1346,12 +1442,19 @@
       var kunciTanggal = String(row.tanggal || '').slice(0, 10);
       if (row.userId && kunciTanggal) employeeScheduleMap[String(row.userId) + '|' + kunciTanggal] = row;
     });
+    // Libur yang difasilitasi bukan hari kerja (sama dengan proses rekap gaji).
+    var holidaySet = {};
+    (results[7].data || []).forEach(function (row) {
+      if (row.difasilitasi !== false) holidaySet[String(row.tanggal || '').slice(0, 10)] = true;
+    });
+    var nowWib = attendanceWibNow();
     users.forEach(function (u) {
       if (u.tglMasuk) {
         Object.keys(u.days).forEach(function (day) {
           if (bulanKey + '-' + String(day).padStart(2, '0') < u.tglMasuk) delete u.days[day];
         });
       }
+      attendanceAutoAbsen(u, bulanKey, end.getDate(), employeeScheduleMap, holidaySet, nowWib);
       Object.keys(u.days).forEach(function (day) {
         var cell = u.days[day], dateKey = bulanKey + '-' + String(day).padStart(2, '0');
         var schedule = employeeScheduleMap[u.id + '|' + dateKey] || { jamMasuk: '08:00', jamPulang: '18:00', shiftName: 'Shift Pagi' };

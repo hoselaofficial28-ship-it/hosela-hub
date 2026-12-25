@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 // Pola disalin dari scripts/dev-server.mjs milik app aktif, port sengaja
 // dibedakan (8787) supaya tidak bertabrakan kalau app aktif juga dijalankan.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'app');
-const previewFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'dev-preview', 'checklist.html');
+// Pratinjau lokal berisi DATA CONTOH: /__preview/<nama> -> dev-preview/<nama>.html
+const previewDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'dev-preview');
 const port = Number(process.env.PORT || 8787);
 const host = '127.0.0.1';
 
@@ -27,10 +28,10 @@ const types = {
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', `http://${host}:${port}`);
   const requestPath = url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname);
-  const previewRequest = requestPath === '/__preview/checklist';
-  const filePath = previewRequest ? previewFile : path.resolve(root, `.${requestPath}`);
+  const previewMatch = requestPath.match(/^\/__preview\/([a-z0-9-]+)$/);
+  const filePath = previewMatch ? path.join(previewDir, `${previewMatch[1]}.html`) : path.resolve(root, `.${requestPath}`);
 
-  if (!previewRequest && filePath !== root && !filePath.startsWith(root + path.sep)) {
+  if (!previewMatch && filePath !== root && !filePath.startsWith(root + path.sep)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;

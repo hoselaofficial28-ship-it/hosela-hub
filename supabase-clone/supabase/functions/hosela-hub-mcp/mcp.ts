@@ -36,7 +36,7 @@ export type HubMcpConfig = {
 
 type Baris = Record<string, any>
 
-const SERVER_INFO = { name: 'hosela-hub-mcp', title: 'Hosela Hub (baca saja)', version: '0.1.0' }
+const SERVER_INFO = { name: 'hosela-hub-mcp', title: 'Hosela Hub (baca saja)', version: '0.1.1' }
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const DEFAULT_PROTOCOL_VERSION = '2025-06-18'
 const PANJANG_KUNCI_MINIMUM = 32
@@ -44,6 +44,16 @@ const BATAS_BODY_BYTE = 64 * 1024
 const BATAS_WAKTU_DB_MS = 15000
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000 // Asia/Jakarta, tanpa daylight saving
 const NAMA_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu']
+
+// ----- Pengaturan aturan absensi (mudah diubah) -----
+// HARUS sama dengan AKUN_TES & BATAS_KOREKSI di app/js/real-backend.js (dicek tes).
+// Akun tes = bukan karyawan sungguhan: tidak pernah dianggap Absen otomatis.
+const AKUN_TES: Record<string, string> = {
+  '7d1e3f88-1b10-4486-9361-e38211376330': 'Jaya (akun tes pemilik)',
+}
+// Hari kerja yang hanya punya tap DITOLAK tetap "Ditolak" sampai H+1 jam 12:00 WIB;
+// lewat batas tanpa koreksi = Absen (gaji tetap seperti rekap resmi).
+const BATAS_KOREKSI = { hariSesudah: 1, jam: '12:00' }
 
 // Satu-satunya sumber data yang boleh dibaca server ini. Menambah sumber baru
 // = keputusan sadar (misalnya nanti untuk tool payroll), bukan kebetulan.
@@ -92,7 +102,8 @@ const TOOLS = [
       'Rekap absensi satu tanggal untuk semua karyawan aktif (tanpa Owner/Finance): jam masuk & pulang, ' +
       'shift & jadwal, menit telat, lembur, izin/sakit disetujui, tap anomali/ditolak, dan status ' +
       '(Hadir lengkap, Belum pulang, Telat, Izin/Sakit disetujui, Absen, dll.) dengan logika yang sama ' +
-      'seperti Kalender Absensi di aplikasi. Baca saja.',
+      'seperti Kalender Absensi di aplikasi. Hari kerja tanpa tap menjadi "Absen" setelah jam pulang lewat; ' +
+      'hari yang hanya punya tap ditolak menjadi "Absen" setelah batas koreksi (H+1 jam 12:00). Baca saja.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -284,6 +295,9 @@ function selTelat(sel: Sel, jadwalMasuk: string, minggu: boolean): boolean {
 
 // Sama dengan rowStatus() di renderAttendanceLiveDetailHtml() (app/js/app.js);
 // label kosong di aplikasi = "Belum ada data" (judul sel kosong di kalender).
+// Hari kerja yang masih "Belum ada data" setelah jam pulang lewat menjadi
+// "Absen" otomatis (lihat absenOtomatis di bawah dan attendanceAutoAbsen di
+// app/js/real-backend.js).
 function labelStatus(sel: Sel, jadwalMasuk: string, minggu: boolean): string {
   const adaTap = !!(sel.masuk || sel.pulang)
   if (sel.leaveApproved && !adaTap) return sel.leaveApproved === 'SAKIT' ? 'Sakit disetujui' : 'Izin disetujui'
@@ -299,6 +313,49 @@ function labelStatus(sel: Sel, jadwalMasuk: string, minggu: boolean): string {
   return 'Belum ada data'
 }
 
+function menitWib(d: Date): number {
+  const wib = new Date(d.getTime() + WIB_OFFSET_MS)
+  return wib.getUTCHours() * 60 + wib.getUTCMinutes()
+}
+
+// Sama dengan attendanceAutoAbsen() di app/js/real-backend.js. Hari kerja: bukan
+// Minggu, bukan libur difasilitasi, sejak tgl_masuk dan sejak akun dibuat, bukan
+// akun tes. Hari kerja tanpa catatan apa pun menjadi Absen begitu jam pulang
+// jadwalnya lewat; hari yang hanya punya tap ditolak menjadi Absen setelah batas koreksi.
+function hariKerjaKaryawan(o: {
+  tanggal: string
+  minggu: boolean
+  liburDifasilitasi: boolean
+  belumMulaiKerja: boolean
+  akunDibuat: string
+  akunTes: boolean
+}): boolean {
+  if (o.akunTes || o.minggu || o.liburDifasilitasi || o.belumMulaiKerja) return false
+  return !(o.akunDibuat && o.tanggal < o.akunDibuat)
+}
+
+function jamPulangLewat(tanggal: string, jadwalPulang: string, now: Date): boolean {
+  const hariIni = tanggalWib(now)
+  if (tanggal !== hariIni) return tanggal < hariIni
+  const pulang = jamKeMenit(jadwalPulang)
+  return pulang !== null && menitWib(now) >= pulang
+}
+
+// Batas koreksi untuk satu tanggal, contoh "2026-12-25 12:00" (WIB).
+function batasKoreksi(tanggal: string): string {
+  const [y, m, d] = tanggal.split('-').map(Number)
+  const hari = new Date(Date.UTC(y, m - 1, d + BATAS_KOREKSI.hariSesudah)).toISOString().slice(0, 10)
+  return `${hari} ${BATAS_KOREKSI.jam}`
+}
+
+function lewatBatas(batas: string, now: Date): boolean {
+  const tanggal = batas.slice(0, 10)
+  const hariIni = tanggalWib(now)
+  if (tanggal !== hariIni) return tanggal < hariIni
+  const menit = jamKeMenit(batas.slice(11))
+  return menit !== null && menitWib(now) >= menit
+}
+
 async function rekapAbsensiHarian(cfg: HubMcpConfig, args: Baris) {
   const now = cfg.now ? cfg.now() : new Date()
   const tanggal = args.tanggal == null || args.tanggal === '' ? tanggalWib(now) : String(args.tanggal).trim()
@@ -310,7 +367,7 @@ async function rekapAbsensiHarian(cfg: HubMcpConfig, args: Baris) {
 
   const [profil, events, details, anomalies, izin, libur] = await Promise.all([
     bacaProfil(cfg, {
-      select: 'id,nama,bagian,jabatan,tgl_masuk',
+      select: 'id,nama,bagian,jabatan,tgl_masuk,created_at',
       status: 'eq.AKTIF',
       bagian: 'not.in.(Owner,Finance)',
       order: 'nama.asc',
@@ -378,6 +435,7 @@ async function rekapAbsensiHarian(cfg: HubMcpConfig, args: Baris) {
     s.leaveApprovedReason = row.keterangan || ''
   }
 
+  const liburDifasilitasi = libur.some((l) => l.difasilitasi !== false)
   const hitung: Record<string, number> = {}
   const karyawan = profil.map((p, i) => {
     const jadwal = jadwalList[i][0] || { shift_name: 'Shift Pagi', jam_masuk: '08:00', jam_pulang: '18:00' }
@@ -393,7 +451,28 @@ async function rekapAbsensiHarian(cfg: HubMcpConfig, args: Baris) {
     const wajib = jamKeMenit(jadwalMasuk)
     if (!s.izinTelat && aktual !== null && wajib !== null && !minggu && aktual > wajib) s.telat = true
 
-    const status = labelStatus(s, jadwalMasuk, minggu)
+    let status = labelStatus(s, jadwalMasuk, minggu)
+    let catatan: string | null = belumMulaiKerja ? `Tanggal ini sebelum tanggal mulai kerja (${p.tgl_masuk}).` : null
+    const hariKerja = hariKerjaKaryawan({
+      tanggal,
+      minggu,
+      liburDifasilitasi,
+      belumMulaiKerja,
+      akunDibuat: p.created_at ? tanggalWib(new Date(p.created_at)) : '',
+      akunTes: Object.prototype.hasOwnProperty.call(AKUN_TES, String(p.id)),
+    })
+    if (hariKerja && status === 'Belum ada data' && jamPulangLewat(tanggal, jadwalPulang, now)) {
+      status = 'Absen'
+      catatan = `Absen otomatis: tidak ada tap sampai jam pulang ${jadwalPulang}.`
+    } else if (hariKerja && status === 'Ditolak' && !s.izinTelat) {
+      const batas = batasKoreksi(tanggal)
+      if (lewatBatas(batas, now)) {
+        status = 'Absen'
+        catatan = `Absen otomatis: tap ditolak dan tidak ada koreksi sampai ${batas} WIB.`
+      } else {
+        catatan = `Tap ditolak. Batas koreksi ${batas} WIB; lewat itu tanpa koreksi menjadi Absen.`
+      }
+    }
     hitung[status] = (hitung[status] || 0) + 1
     const telatMenit = status.startsWith('Telat') && aktual !== null && wajib !== null && aktual > wajib ? aktual - wajib : null
     return {
@@ -412,7 +491,7 @@ async function rekapAbsensiHarian(cfg: HubMcpConfig, args: Baris) {
       izin: s.leaveApproved ? { jenis: s.leaveApproved, keterangan: s.leaveApprovedReason || null } : null,
       anomali_menunggu: s.anomali ? s.anomaliTipe || 'ANOMALI' : null,
       tap_ditolak: s.tapDitolak,
-      catatan: belumMulaiKerja ? `Tanggal ini sebelum tanggal mulai kerja (${p.tgl_masuk}).` : null,
+      catatan,
     }
   })
 
@@ -424,8 +503,10 @@ async function rekapAbsensiHarian(cfg: HubMcpConfig, args: Baris) {
     ringkasan_status: hitung,
     karyawan,
     keterangan:
-      'Jam dalam WIB. Status mengikuti Kalender Absensi di aplikasi. "Belum ada data" = belum ada tap, izin, ' +
-      'atau rekap untuk tanggal ini (bisa juga hari Minggu/libur, atau absensi hari itu belum diproses).',
+      'Jam dalam WIB. Status mengikuti Kalender Absensi di aplikasi. Hari kerja tanpa tap menjadi "Absen" ' +
+      'setelah jam pulang jadwalnya lewat. "Ditolak" = hanya ada tap ditolak; menjadi "Absen" setelah batas koreksi ' +
+      '(H+1 jam 12:00 WIB) bila belum dikoreksi. "Belum ada data" = belum ada tap, izin, atau rekap (hari Minggu/libur, ' +
+      'sebelum tanggal mulai kerja, hari ini sebelum jam pulang, atau akun tes).',
   }
 }
 

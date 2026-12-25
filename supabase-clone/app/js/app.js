@@ -1,5 +1,5 @@
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbw6q_5ZaIGrekeBwZ5TKh6X1GpWkFHsa5i6whdwacQkTEa-vvNezHlxFMEQFKZkmm5ffQ/exec';
-var APP_VERSION = '20261210r';
+var APP_VERSION = '20261225a';
 var currentUser = null;
 var currentBagian = null;
 var pinBuffer = '';
@@ -4941,6 +4941,124 @@ function sembunyikanKartuAbsen() {
  if (kartu) kartu.hidden = true;
 }
 
+// ===== Hasil tap jelas (25 Des 2026) =====
+// Setelah server menjawab, karyawan langsung melihat kotak besar:
+// hijau "Tap berhasil HH:MM" atau merah "Tap ditolak" + alasannya.
+// Kalau koneksi putus sebelum jawaban diterima, kotak kuning jujur bilang
+// statusnya belum pasti (tidak pernah pura-pura berhasil).
+var _hasilTapTerakhir = null;
+var _attendanceTodayRows = [];
+
+function jamTapTeks(value) {
+ var m = String(value || '').match(/^(\d{1,2}):(\d{2})/);
+ return m ? (m[1].length < 2 ? '0' + m[1] : m[1]) + ':' + m[2] : '';
+}
+
+function labelTipeTap(tipe) {
+ return tipe === 'PULANG' ? 'pulang' : 'masuk';
+}
+
+// Jam tap DITERIMA dengan tipe yang sama hari ini (dari "Status Hari Ini").
+function jamTapDiterimaHariIni(tipe) {
+ var row = (_attendanceTodayRows || []).find(function(r) { return r.tipe === tipe && r.status === 'DITERIMA'; });
+ return row ? jamTapTeks(row.jam) : '';
+}
+
+// Ubah jawaban server menjadi alasan yang dimengerti karyawan.
+function alasanTapDitolak(res, tipe) {
+ res = res || {};
+ var jarak = Number(res.distance);
+ var radius = Number(res.radius);
+ if (res.code === 'DUPLICATE_TAP') {
+  var jamLama = jamTapDiterimaHariIni(tipe);
+  return 'Tap ' + labelTipeTap(tipe) + ' hari ini sudah tercatat' + (jamLama ? ' jam ' + jamLama : '') + '. Tidak perlu tap lagi.';
+ }
+ if (res.code === 'MAX_TAP_HARIAN') return 'Hari ini sudah ada tap masuk dan tap pulang.';
+ if (res.status === 'DITOLAK' && isFinite(jarak) && jarak > 0 && (radius > 0 ? jarak > radius : /radius/i.test(String(res.msg || '')))) {
+  return 'Di luar radius kantor: jarak ' + Math.round(jarak) + ' m' + (radius > 0 ? ', batas ' + Math.round(radius) + ' m' : '') + '. Dekati kantor lalu tap ulang.';
+ }
+ return String(res.msg || 'Server tidak mengirim alasan penolakan.');
+}
+
+function tapBolehDiulang(res) {
+ return !(res && (res.code === 'DUPLICATE_TAP' || res.code === 'MAX_TAP_HARIAN'));
+}
+
+// Pesan dari browser/Supabase saat jaringan putus (bukan keputusan server).
+function pesanKoneksiGagal(msg) {
+ return /failed to fetch|networkerror|network request failed|load failed|timed? ?out|koneksi|jaringan/i.test(String(msg || ''));
+}
+
+// Satu baris "Status Hari Ini": hasil tap dengan bahasa yang sama seperti kotak hasil.
+function alasanBarisTapDitolak(r) {
+ var alasan = String((r && r.catatan) || 'Ditolak sistem');
+ var jarak = Number(r && (r.distance !== undefined ? r.distance : r.jarak));
+ if (/radius/i.test(alasan) && isFinite(jarak) && jarak > 0) alasan += ': jarak ' + Math.round(jarak) + ' m';
+ return alasan;
+}
+
+function barisStatusHariIniHtml(r) {
+ var ok = r.status === 'DITERIMA';
+ var jam = jamTapTeks(r.jam);
+ var tipe = r.tipe === 'PULANG' ? 'Pulang' : (r.tipe === 'MASUK' ? 'Masuk' : String(r.tipe || ''));
+ var judul = (ok ? 'Tap berhasil' : 'Tap ditolak') + (jam ? ' ' + jam : '');
+ return '<div class="attendance-row tap-row ' + (ok ? 'ok' : 'bad') + '"><div><b>' + htmlEscape(tipe) + '</b>' +
+  '<div class="tap-row-title">' + htmlEscape(judul) + '</div>' +
+  (ok ? '' : '<div class="tap-row-reason">' + htmlEscape(alasanBarisTapDitolak(r)) + '</div>') +
+  attendancePhotoRowHtml(r) + '</div>' +
+  '<span class="badge ' + (ok ? 'badge-green' : 'badge-red') + '">' + (ok ? 'Berhasil' : 'Ditolak') + '</span></div>';
+}
+
+// hasil: { jenis: 'ok'|'bad'|'warn', tipe, jam, detail, eventId, ulang }
+function tampilkanHasilTap(hasil) {
+ _hasilTapTerakhir = hasil || null;
+ var box = document.getElementById('cam-result');
+ if (!box || !hasil) return;
+ var jenis = hasil.jenis === 'ok' || hasil.jenis === 'bad' ? hasil.jenis : 'warn';
+ var judul = jenis === 'ok' ? 'Tap berhasil ' + (hasil.jam || jamAbsenSekarang())
+  : jenis === 'bad' ? 'Tap ditolak' : 'Status tap belum pasti';
+ box.className = 'cam-result ' + jenis;
+ box.hidden = false;
+ // Toast "Absensi sedang dikirim..." jangan sampai menutupi hasil.
+ var toast = document.getElementById('toast');
+ if (toast && toast.classList) toast.classList.remove('show');
+ var t = document.getElementById('cam-result-title');
+ var d = document.getElementById('cam-result-detail');
+ var ulang = document.getElementById('cam-result-retry');
+ if (t) t.textContent = judul;
+ if (d) d.textContent = hasil.detail || '';
+ if (ulang) ulang.hidden = !hasil.ulang;
+ var pilih = document.getElementById('cam-submit');
+ if (pilih) pilih.hidden = true;
+ var st = document.getElementById('cam-card-status');
+ if (st) {
+  st.textContent = jenis === 'ok' ? 'Berhasil ' + (hasil.jam || jamAbsenSekarang()) : jenis === 'bad' ? 'Ditolak' : 'Belum pasti';
+  st.className = jenis === 'ok' ? 'ok' : (jenis === 'bad' ? 'bad' : '');
+ }
+}
+
+function sembunyikanHasilTap() {
+ _hasilTapTerakhir = null;
+ var box = document.getElementById('cam-result');
+ if (box) box.hidden = true;
+}
+
+// Jam di kotak hijau memakai jam server begitu "Status Hari Ini" termuat.
+function sesuaikanJamHasilTap(rows) {
+ var h = _hasilTapTerakhir;
+ if (!h || h.jenis !== 'ok' || !h.eventId) return;
+ var row = (rows || []).find(function(r) { return r.id === h.eventId; });
+ var jamServer = row ? jamTapTeks(row.jam) : '';
+ if (jamServer && jamServer !== h.jam) { h.jam = jamServer; tampilkanHasilTap(h); }
+}
+
+function tapUlangSetelahDitolak() {
+ sembunyikanHasilTap();
+ // Lokasi dibaca ulang: penolakan paling sering karena posisi di luar radius.
+ getAttendanceLocation();
+ ulangiFotoAbsen();
+}
+
 // ===== Face Oval Cutout Overlay + Color Flash Liveness (17 Nov 2026) =====
 // Kanvas overlay menutup seluruh bingkai kamera dengan warna solid, menyisakan
 // lubang oval transparan sebagai panduan wajah, plus cincin progres + badge teks.
@@ -5342,6 +5460,7 @@ function hentikanPindai() {
 function resetCameraUi() {
  _camSudahAmbil = false;
  sembunyikanKartuAbsen();
+ sembunyikanHasilTap();
  _attendancePhotoData = '';
  var sub = document.getElementById('cam-submit');
  if (sub) sub.hidden = true;
@@ -5604,14 +5723,21 @@ function submitAttendanceCamera() {
  function doSubmitAttendance() {
  if (btn) { btn.textContent = 'Mengirim...'; btn.disabled = true; btn.classList.add('btn-loading'); }
  gasCall('submitAbsensiCamera', [currentUser.id, currentUser.nama, tipe, '', _attendanceLocation.lat, _attendanceLocation.lng, _attendanceLocation.accuracy, new Date().toISOString(), tipe === 'PULANG' ? _workCheckoutAnswers : []], function(res) {
+ // Gangguan koneksi bukan penolakan server: cek dulu apakah tap sudah tercatat.
+ if (res && res.success === false && !res.status && !res.code && pesanKoneksiGagal(res.msg)) { cekTapSetelahKoneksiPutus(res.msg); return; }
  finishAttendanceSubmit(res);
- }, function() {
+ }, function(err) {
+ cekTapSetelahKoneksiPutus(err && err.message);
+ });
+ }
+ function cekTapSetelahKoneksiPutus(pesanAsli) {
  gasCall('getAbsensiCameraToday', [currentUser.id], function(check) {
  var latest = check && check.data && check.data.find(function(item) { return item.tipe === tipe; });
  if (latest) {
  finishAttendanceSubmit({
  success: latest.status === 'DITERIMA',
  status: latest.status,
+ jam: latest.jam,
  distance: latest.distance || latest.jarak || 0,
  radius: latest.radius || 0,
  msg: latest.catatan || (latest.status === 'DITERIMA' ? 'Absensi diterima' : 'Absensi ditolak')
@@ -5620,17 +5746,22 @@ function submitAttendanceCamera() {
  }
  resetAttendanceButton();
  if (tipe === 'PULANG' && typeof workChecklistAfterAttendance === 'function') workChecklistAfterAttendance({ success:false, msg:'Status absensi belum pasti. Periksa Status Hari Ini sebelum mengirim ulang.' });
- updateAttendanceLocationStatus('Absensi dikirim. Status belum tersinkron, tarik layar untuk memuat ulang.', '');
- showToast('Absensi sedang diproses');
- loadAttendanceToday();
+ tapBelumPasti(pesanAsli);
  }, function() {
  resetAttendanceButton();
  if (tipe === 'PULANG' && typeof workChecklistAfterAttendance === 'function') workChecklistAfterAttendance({ success:false, msg:'Koneksi gagal. Periksa Status Hari Ini sebelum mengirim ulang.' });
- updateAttendanceLocationStatus('Absensi dikirim. Status belum tersinkron, tarik layar untuk memuat ulang.', '');
- showToast('Absensi sedang diproses');
- loadAttendanceToday();
+ tapBelumPasti(pesanAsli);
  });
+ }
+ function tapBelumPasti(pesanAsli) {
+ keluarLayarPenuhKamera();
+ tampilkanHasilTap({
+  jenis: 'warn', tipe: tipe, ulang: true,
+  detail: 'Koneksi terputus sebelum server menjawab' + (pesanAsli ? ' (' + pesanAsli + ')' : '') + '. Lihat "Status Hari Ini" di bawah. Kalau tap ' + labelTipeTap(tipe) + ' belum muncul, tekan Tap ulang.'
  });
+ updateAttendanceLocationStatus('Status tap belum pasti. Periksa Status Hari Ini.', '');
+ showToast('Status tap belum pasti');
+ loadAttendanceToday(true);
  }
  function finishAttendanceSubmit(res) {
  if (typeof workChecklistAfterAttendance === 'function' && tipe === 'PULANG') workChecklistAfterAttendance(res);
@@ -5640,15 +5771,22 @@ function submitAttendanceCamera() {
  if (res && res.success && typeof tipe !== 'undefined' && tipe === 'MASUK') { setTimeout(cekShiftPopupAbsen, 1200); }
  resetAttendanceButton();
  if (!res || res.success === false) {
- updateAttendanceLocationStatus((res && res.msg) || 'Absensi ditolak.', 'bad');
- showToast((res && res.msg) || 'Absensi gagal');
- loadAttendanceToday();
+ var alasan = alasanTapDitolak(res, tipe);
+ // Tanpa toast: alasan sudah tertulis besar di kotak merah, toast justru menutupinya.
+ tampilkanHasilTap({ jenis: 'bad', tipe: tipe, detail: alasan, ulang: tapBolehDiulang(res) });
+ updateAttendanceLocationStatus('Tap ditolak: ' + alasan, 'bad');
+ loadAttendanceToday(true);
  return;
  }
- updateAttendanceLocationStatus('Absensi diterima. Jarak kantor: '+Math.round(res.distance || 0)+' meter.', 'ok');
+ var jamTap = jamTapTeks(res.jam) || jamAbsenSekarang();
+ tampilkanHasilTap({
+  jenis: 'ok', tipe: tipe, jam: jamTap, eventId: res.id || '',
+  detail: 'Absen ' + labelTipeTap(tipe) + ' tercatat' + (res.distance !== undefined && res.distance !== null ? '. Jarak dari kantor ' + Math.round(res.distance || 0) + ' m.' : '.')
+ });
+ updateAttendanceLocationStatus('Tap berhasil ' + jamTap + '. Jarak kantor: '+Math.round(res.distance || 0)+' meter.', 'ok');
  var bulanKey = attendanceMonthKey(new Date());
  clearAttendanceMatrixCache(currentUser.id, bulanKey);
- showToast('Absensi diterima. Catatan kehadiran diperbarui.');
+ showToast('Tap berhasil ' + jamTap);
  keluarLayarPenuhKamera();
  loadShiftSaya();
  notifyAttendanceOwner(res.id || '');
@@ -5821,13 +5959,13 @@ function loadAttendanceToday(forceFresh) {
  var requestArgs = forceFresh ? [currentUser.id, 'fresh-' + Date.now()] : [currentUser.id];
  gasCall('getAbsensiCameraToday', requestArgs, function(res) {
  var data = (res && res.data) || [];
+ _attendanceTodayRows = data;
+ sesuaikanJamHasilTap(data);
  if (!data.length) {
  el.innerHTML = '<div class="empty-state"><div class="empty-icon"></div>Belum ada absensi kamera hari ini</div>';
  return;
  }
- el.innerHTML = data.map(function(r) {
- return '<div class="attendance-row"><div><b>'+r.tipe+'</b><div style="color:var(--text-muted);margin-top:2px">'+r.jam+'</div>'+attendancePhotoRowHtml(r)+'</div><span class="badge '+(r.status==='DITERIMA'?'badge-green':'badge-red')+'">'+r.status+'</span></div>';
- }).join('');
+ el.innerHTML = data.map(barisStatusHariIniHtml).join('');
  }, function() { el.innerHTML = '<div class="empty-state">Gagal memuat status hari ini</div>'; });
 }
 
