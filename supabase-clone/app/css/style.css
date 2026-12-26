@@ -4889,3 +4889,90 @@ body:not(.phone-mode) .navbar .pc-nav-badge{margin-left:auto;background:#dc2626;
 .teguran-status-tabel td{padding:7px 4px;border-bottom:1px solid #f1f5f9;vertical-align:middle}
 .teguran-status-aktif td:first-child{font-weight:700}
 .teguran-status-kosong{color:#94a3b8}
+
+/* ==========================================================================
+   Notifikasi HP, Absensi Saya, Persetujuan Absensi (26 Des 2026)
+   ========================================================================== */
+.push-banner{display:flex;gap:13px;align-items:flex-start;padding:15px 16px;margin-bottom:12px;
+  background:linear-gradient(150deg,#ffffff 0%,#fff9ef 60%,#fff3dc 100%);
+  border:1px solid #f6d79b;border-left:4px solid #d97706;border-radius:14px;box-shadow:0 10px 24px rgba(217,119,6,.10)}
+.push-banner[hidden]{display:none}
+.push-banner-icon{width:38px;height:38px;flex:0 0 38px;border-radius:11px;background:#fff1d6;
+  -webkit-mask:none;position:relative}
+.push-banner-icon::after{content:"";position:absolute;inset:9px;background:#d97706;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0'/%3E%3C/svg%3E") center/contain no-repeat}
+.push-banner-body{flex:1;min-width:0}
+.push-banner-body b{display:block;font-size:14px;color:#132036}
+.push-banner-body p{margin:5px 0 0;font-size:12px;line-height:1.55;color:#5b6b82}
+.push-banner-body ol{margin:8px 0 0;padding-left:18px;font-size:12px;line-height:1.6;color:#334155}
+.push-banner-error{color:#b91c1c!important}
+.push-banner-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.push-banner-actions .btn{width:auto;min-height:38px}
+.push-status-card[hidden]{display:none}
+.push-status-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.push-status-row b{font-size:13px;color:#132036}.push-status-row p{margin:2px 0 0;font-size:12px;color:#64748b}
+.push-status-row .btn{width:auto;flex:0 0 auto}
+
+.as-today .card-title{margin-bottom:6px}
+.as-today-jadwal{margin:0 0 8px;font-size:12px;color:#475467}
+.as-today-tap{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-size:12.5px;color:#334155}
+.as-today-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.as-today-actions .btn{width:auto;min-height:40px}
+.as-lembur-atasan{border-left:4px solid #7c3aed}
+.as-lembur-atasan p{margin:4px 0 0;font-size:12px;color:#475467}
+.as-bulan-row{margin:4px 0 8px}
+.as-jatah{font-size:12px;color:#334155;background:#f1f5ff;border:1px solid #dbe6ff;border-radius:10px;padding:9px 12px;margin-bottom:10px}
+.as-jatah span{color:#64748b}
+.as-hari{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;background:#fff;border:1px solid var(--gray-border);border-radius:10px;padding:10px 12px;margin-bottom:7px}
+.as-hari-merah{border-color:#fecaca;background:#fff7f7;border-left:4px solid #dc2626}
+.as-hari-kiri{min-width:0}
+.as-hari-kiri b{display:block;font-size:12.5px;color:#17243a}
+.as-hari-kiri small{display:block;font-size:11px;color:#64748b;margin-top:2px;line-height:1.45}
+.as-hari-catatan{color:#92400e!important}
+.as-hari-kanan{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto}
+.as-hari-kanan .btn{width:auto}
+@media (max-width:520px){.as-hari,.as-pengajuan{flex-direction:column;align-items:stretch}.as-hari-kanan{flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;width:100%}}
+.as-badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:10.5px;font-weight:800;white-space:nowrap}
+.as-hijau{background:#dcfce7;color:#15803d}.as-merah{background:#fee2e2;color:#b91c1c}.as-kuning{background:#fef3c7;color:#92400e}
+.as-biru{background:#dbeafe;color:#1d4ed8}.as-ungu{background:#ede9fe;color:#6d28d9}.as-abu{background:#f1f5f9;color:#64748b}
+.as-pengajuan{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--gray-border)}
+.as-pengajuan:last-child{border-bottom:0}
+.as-pengajuan b{display:block;font-size:12.5px;color:#17243a}
+.as-pengajuan small{display:block;font-size:11px;color:#64748b;margin-top:2px}
+.as-error{color:#b91c1c}
+.as-peringatan{font-size:12px;line-height:1.5;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:9px;padding:8px 10px;margin:8px 0}
+.as-sheet{position:fixed;inset:0;z-index:9998;background:rgba(5,12,27,.55);display:flex;align-items:flex-end;justify-content:center}
+.as-sheet[hidden]{display:none!important}
+.as-sheet-panel{width:min(100%,560px);max-height:92dvh;overflow:auto;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -18px 50px rgba(0,0,0,.25)}
+.as-sheet-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}
+.as-sheet-head h2{margin:0;font-size:16px;color:#17243a}
+.as-sheet-head .btn{width:auto}
+.as-sheet-isi .form-label{margin-top:10px}
+.as-sheet-isi textarea.form-input{margin-top:6px}
+.as-sheet-isi > .btn{margin-top:14px}
+.as-bukti{margin-top:12px;padding:10px 12px;border:1px dashed #cbd5e1;border-radius:10px}
+.as-bukti b{font-size:12px;color:#334155}
+.as-bukti img{display:block;max-width:100%;max-height:180px;margin-top:8px;border-radius:8px}
+.as-bukti img[hidden]{display:none}
+.as-pilihan{display:grid;gap:8px;margin-top:12px}
+@media (min-width:900px){.as-sheet{align-items:center}.as-sheet-panel{border-radius:16px}}
+
+.pa-item{border:1px solid var(--gray-border);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:#fff}
+.pa-lewat{border-left:4px solid #d97706}
+.pa-item-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.pa-item-head b{font-size:13px;color:#17243a}
+.pa-item p{margin:5px 0 0;font-size:12px;color:#334155;line-height:1.5}
+.pa-aksi{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin-top:10px}
+.pa-aksi .btn{width:auto}
+.pa-jam{display:flex;flex-direction:column;font-size:11px;color:#64748b;gap:4px}
+.pa-jam .form-input{width:auto;min-width:110px}
+.pa-kunci{display:block;margin-top:8px;font-size:11.5px;color:#92400e}
+.pa-riwayat{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:8px 0;border-bottom:1px solid var(--gray-border);font-size:12px;color:#334155}
+.pa-riwayat small{grid-column:1/-1;color:#64748b;font-size:11px}
+.pa-buat-lembur .btn{margin-top:12px}
+.payroll-catatan-absensi:empty{display:none}
+.payroll-catatan-isi{margin-top:8px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px}
+.payroll-catatan-isi p{margin:0 0 4px;font-size:11px;line-height:1.5;color:#475467}
+.payroll-catatan-isi p:last-child{margin-bottom:0}
+.payroll-setengah{color:#b45309}

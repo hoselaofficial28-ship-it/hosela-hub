@@ -321,6 +321,104 @@
       return r.data;
     },
 
+    // ===== Notifikasi HP (web push) — 26 Des 2026 =====
+    // args: [endpoint, p256dh, auth, perangkat, userAgent]
+    simpanPushSubscription: async function (args) {
+      var r = await window.sb.rpc('simpan_push_subscription', {
+        p_endpoint: args[0], p_p256dh: args[1], p_auth: args[2], p_perangkat: args[3] || 'lain', p_user_agent: args[4] || null
+      });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+    hapusPushSubscription: async function (args) {
+      var r = await window.sb.rpc('hapus_push_subscription', { p_endpoint: args[0] });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+    ujiNotifikasiPush: async function () {
+      var r = await window.sb.functions.invoke('kirim-push', { body: { uji: true } });
+      if (r.error) return { success: false, msg: await edgeFunctionErrorMessage(r.error, 'Uji notifikasi gagal') };
+      return r.data || { success: false, msg: 'Tidak ada balasan dari server notifikasi' };
+    },
+
+    // ===== Absensi Saya: konfirmasi pulang, koreksi, lembur — 26 Des 2026 =====
+    getAbsensiSaya: async function (args) {
+      var r = await window.sb.rpc('get_absensi_saya', { p_bulan: args[0] || bulanKeySekarang() });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+    // args: [jam, alasanKode, alasan, lat, lng, akurasi, lokasiError]
+    ajukanKonfirmasiPulang: async function (args) {
+      var r = await window.sb.rpc('ajukan_konfirmasi_pulang', {
+        p_jam: args[0], p_alasan_kode: args[1], p_alasan: args[2] || null,
+        p_lat: args[3] == null ? null : args[3], p_lng: args[4] == null ? null : args[4],
+        p_akurasi: args[5] == null ? null : Math.round(args[5]), p_lokasi_error: args[6] || null
+      });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+    // args: [tanggal, jamMasuk, jamPulang, alasanKode, alasan, buktiFoto, saksiId]
+    ajukanKoreksiAbsensi: async function (args) {
+      var r = await window.sb.rpc('ajukan_koreksi_absensi', {
+        p_tanggal: args[0], p_jam_masuk: args[1] || null, p_jam_pulang: args[2] || null,
+        p_alasan_kode: args[3], p_alasan: args[4] || null, p_bukti_foto: args[5] || null, p_saksi_id: args[6] || null
+      });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+    batalkanPengajuanAbsensi: async function (args) {
+      var r = await window.sb.rpc('batalkan_pengajuan_absensi', { p_id: args[0] });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+    // args: [tanggal, jamSelesai, alasan]
+    ajukanLembur: async function (args) {
+      var r = await window.sb.rpc('ajukan_lembur', { p_tanggal: args[0] || null, p_jam_selesai: args[1], p_alasan: args[2] });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+    batalkanLemburPengajuan: async function (args) {
+      var r = await window.sb.rpc('batalkan_lembur_pengajuan', { p_id: args[0] });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+    // args: [id, terima, alasan]
+    jawabLemburAtasan: async function (args) {
+      var r = await window.sb.rpc('jawab_lembur_atasan', { p_id: args[0], p_terima: !!args[1], p_alasan: args[2] || null });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+    getPersetujuanAbsensi: async function () {
+      var r = await window.sb.rpc('get_persetujuan_absensi');
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+    // args: [id, setuju, catatan]
+    putuskanPengajuanAbsensi: async function (args) {
+      var r = await window.sb.rpc('putuskan_pengajuan_absensi', { p_id: args[0], p_setuju: !!args[1], p_catatan: args[2] || null });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+    // args: [id, setuju, jamSelesai, catatan]
+    putuskanLemburPengajuan: async function (args) {
+      var r = await window.sb.rpc('putuskan_lembur_pengajuan', {
+        p_id: args[0], p_setuju: !!args[1], p_jam_selesai: args[2] || null, p_catatan: args[3] || null
+      });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+    // args: [userId, tanggal, jamSelesai, alasan]
+    buatLemburAtasan: async function (args) {
+      var r = await window.sb.rpc('buat_lembur_atasan', { p_user_id: args[0], p_tanggal: args[1], p_jam_selesai: args[2], p_alasan: args[3] });
+      if (r.error) return { success: false, msg: r.error.message };
+      return r.data;
+    },
+    getCatatanAbsensiGaji: async function (args) {
+      var r = await window.sb.rpc('get_catatan_absensi_gaji', { p_bulan: args[0] });
+      if (r.error) return { success: false, msg: r.error.message };
+      return { success: true, data: r.data || {} };
+    },
+
     getAbsensiRekap: async function (args) {
       var r = await window.sb.rpc('get_absensi_rekap', { p_user_id: args[0] });
       if (r.error) return { bulanIni: '', liburBulanIni: [], data: [], success: false, msg: r.error.message };
@@ -1023,7 +1121,7 @@
     // karyawan otomatis hanya miliknya karena RLS).
     // Semua yang menunggu keputusan Owner: lembur, izin kedatangan, izin/sakit.
     getPersetujuanPendingCount: async function () {
-      var hasil = { overtime: 0, lateLeave: 0, izin: 0, total: 0 };
+      var hasil = { overtime: 0, lateLeave: 0, izin: 0, absensi: 0, total: 0 };
       try {
         var ov = await window.sb.rpc('get_pending_overtime_requests', { p_bulan: 'ALL' });
         if (!ov.error && Array.isArray(ov.data)) hasil.overtime = ov.data.length;
@@ -1034,7 +1132,13 @@
       } catch (e) {}
       var iz = await window.sb.from('leave_requests').select('id', { count: 'exact', head: true }).eq('status', 'MENUNGGU');
       if (!iz.error) hasil.izin = iz.count || 0;
-      hasil.total = hasil.overtime + hasil.lateLeave + hasil.izin;
+      // Konfirmasi pulang, koreksi, dan lembur dari aplikasi (26 Des). Gagal = 0 (fitur belum terpasang).
+      try {
+        var ko = await window.sb.from('attendance_corrections').select('id', { count: 'exact', head: true }).eq('status', 'MENUNGGU');
+        var lb = await window.sb.from('lembur_pengajuan').select('id', { count: 'exact', head: true }).eq('status', 'MENUNGGU');
+        hasil.absensi = (ko.error ? 0 : (ko.count || 0)) + (lb.error ? 0 : (lb.count || 0));
+      } catch (e) {}
+      hasil.total = hasil.overtime + hasil.lateLeave + hasil.izin + hasil.absensi;
       return hasil;
     },
 

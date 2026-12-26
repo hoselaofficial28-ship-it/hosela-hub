@@ -36,7 +36,7 @@ export type HubMcpConfig = {
 
 type Baris = Record<string, any>
 
-const SERVER_INFO = { name: 'hosela-hub-mcp', title: 'Hosela Hub (baca saja)', version: '0.1.1' }
+const SERVER_INFO = { name: 'hosela-hub-mcp', title: 'Hosela Hub (baca saja)', version: '0.2.0' }
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const DEFAULT_PROTOCOL_VERSION = '2025-06-18'
 const PANJANG_KUNCI_MINIMUM = 32
@@ -65,6 +65,10 @@ const SUMBER_DIIZINKAN = new Set([
   'leave_requests',
   'holidays',
   'rpc/get_jadwal_karyawan', // fungsi STABLE: resolver shift yang sama dengan aplikasi
+  // 26 Des 2026 (tool masalah_absensi): pengajuan yang menunggu keputusan.
+  'overtime_requests',
+  'lembur_pengajuan',
+  'attendance_corrections',
 ])
 
 const PETUNJUK_SERVER = [
@@ -116,6 +120,26 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { title: 'Rekap absensi per tanggal', ...ANOTASI_BACA_SAJA },
+  },
+  {
+    name: 'masalah_absensi',
+    title: 'Masalah absensi per tanggal',
+    description:
+      'Hanya karyawan yang BERMASALAH pada satu tanggal, ringkas: lupa tap (masuk/pulang), tap ditolak, absen, ' +
+      'tap anomali, lembur menunggu keputusan, dan konfirmasi pulang/koreksi menunggu verifikasi. Akun tes pemilik ' +
+      '(Jaya) diabaikan. Status sama dengan rekap_absensi_harian / Kalender Absensi. Baca saja.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tanggal: {
+          type: 'string',
+          pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+          description: 'Tanggal format YYYY-MM-DD (WIB), contoh 2026-12-24. Kosongkan untuk hari ini (WIB).',
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { title: 'Masalah absensi per tanggal', ...ANOTASI_BACA_SAJA },
   },
 ]
 
@@ -510,9 +534,145 @@ async function rekapAbsensiHarian(cfg: HubMcpConfig, args: Baris) {
   }
 }
 
+// ----------------------------------------------------------------------------
+// Tool 3: masalah_absensi (26 Des 2026, permintaan Ko nomor 8)
+// Memakai hasil rekap_absensi_harian (status sama persis), lalu menyaring yang
+// bermasalah + pengajuan yang menunggu keputusan. Akun tes (AKUN_TES) diabaikan.
+// ----------------------------------------------------------------------------
+
+// Tabel fitur baru belum tentu terpasang: kosong + catatan, bukan error.
+async function bacaOpsional(cfg: HubMcpConfig, sumber: string, params: Record<string, string>, catatan: string[]): Promise<Baris[]> {
+  try {
+    return await bacaRest(cfg, sumber, params)
+  } catch (err) {
+    const pesan = pesanError(err)
+    if (/does not exist|PGRST205|Could not find the table|schema cache/i.test(pesan)) {
+      catatan.push(`Data ${sumber} belum tersedia (fitur belum terpasang di database).`)
+      return []
+    }
+    throw err
+  }
+}
+
+function jamPendek(j: unknown): string {
+  return j ? String(j).substring(0, 5) : '-'
+}
+
+async function masalahAbsensi(cfg: HubMcpConfig, args: Baris) {
+  const now = cfg.now ? cfg.now() : new Date()
+  const rekap = (await rekapAbsensiHarian(cfg, args)) as Baris
+  const tanggal = String(rekap.tanggal)
+  const hariIni = tanggalWib(now)
+  const catatanData: string[] = []
+  const padaTanggal = `eq.${tanggal}`
+
+  const [lemburLama, lemburApp, koreksi] = await Promise.all([
+    bacaOpsional(cfg, 'overtime_requests', { select: 'id,user_id,tanggal,menit_lembur,keterangan,status', tanggal: padaTanggal, status: 'eq.MENUNGGU' }, catatanData),
+    bacaOpsional(cfg, 'lembur_pengajuan', {
+      select: 'id,user_id,tanggal,jam_selesai_rencana,jam_selesai_disetujui,alasan,sumber,status',
+      tanggal: padaTanggal,
+      status: 'in.(MENUNGGU,MENUNGGU_KARYAWAN,DISETUJUI)',
+    }, catatanData),
+    bacaOpsional(cfg, 'attendance_corrections', {
+      select: 'id,user_id,tanggal,jenis,jam_masuk,jam_pulang,alasan_kode,lewat_batas,lewat_batas_sebab,status',
+      tanggal: padaTanggal,
+      status: 'eq.MENUNGGU',
+    }, catatanData),
+  ])
+
+  const tes = (id: unknown) => Object.prototype.hasOwnProperty.call(AKUN_TES, String(id))
+  const kar = new Map<string, Baris>((rekap.karyawan as Baris[]).map((k) => [String(k.id), k]))
+  const masalah: Baris[] = []
+  const tambah = (k: Baris | undefined, userId: unknown, jenis: string, detail: string, tindakan: string) => {
+    masalah.push({
+      nama: k?.nama ?? null,
+      jabatan: k?.jabatan ?? null,
+      user_id: String(userId),
+      jenis,
+      detail,
+      tindakan,
+    })
+  }
+
+  const koreksiPerUser = new Map<string, Baris>()
+  for (const c of koreksi) if (!tes(c.user_id)) koreksiPerUser.set(String(c.user_id), c)
+  const lemburPerUser = new Map<string, Baris[]>()
+  for (const l of lemburApp) {
+    if (tes(l.user_id)) continue
+    const k = String(l.user_id)
+    if (!lemburPerUser.has(k)) lemburPerUser.set(k, [])
+    lemburPerUser.get(k)!.push(l)
+  }
+
+  for (const k of rekap.karyawan as Baris[]) {
+    if (tes(k.id)) continue
+    const id = String(k.id)
+    if (koreksiPerUser.has(id)) continue // dilaporkan sebagai pengajuan menunggu di bawah
+    const st = String(k.status)
+    if (st === 'Sakit disetujui' || st === 'Izin disetujui' || st === 'Belum ada data') continue
+    const lemburHariIni = (lemburPerUser.get(id) || []).filter((l) => l.status !== 'MENUNGGU_KARYAWAN')
+    // Lupa tap dilihat dari jam (status "Telat"/"Lembur" bisa menutupi "Belum pulang").
+    if (k.jam_masuk && !k.jam_pulang) {
+      if (!jamPulangLewat(tanggal, String(k.jadwal_pulang), now)) continue
+      if (tanggal === hariIni && lemburHariIni.length) continue // sedang lembur (diajukan/disetujui)
+      tambah(k, id, 'LUPA_TAP_PULANG',
+        `Tap masuk ${jamPendek(k.jam_masuk)}, belum tap pulang (jadwal pulang ${k.jadwal_pulang}).`,
+        tanggal === hariIni ? 'Ingatkan tap pulang atau isi Konfirmasi pulang hari ini (s.d. 23:59).' : `Koreksi paling lambat ${batasKoreksi(tanggal)} WIB; lewat itu ditandai setengah hari.`)
+    } else if (!k.jam_masuk && k.jam_pulang) {
+      tambah(k, id, 'LUPA_TAP_MASUK', `Ada tap pulang ${jamPendek(k.jam_pulang)} tanpa tap masuk (jadwal masuk ${k.jadwal_masuk}).`,
+        `Ajukan koreksi paling lambat ${batasKoreksi(tanggal)} WIB.`)
+    } else if (st === 'Ditolak') {
+      tambah(k, id, 'TAP_DITOLAK', `${k.tap_ditolak} tap ditolak, tidak ada tap yang diterima.`, k.catatan || 'Perlu koreksi.')
+    } else if (st === 'Absen') {
+      tambah(k, id, 'ABSEN', k.catatan || 'Tidak masuk tanpa izin.', 'Pastikan izin/sakit sudah diajukan bila memang berhalangan.')
+    } else if (st === 'Tap anomali') {
+      tambah(k, id, 'TAP_ANOMALI', `Tap anomali ${k.anomali_menunggu || ''} menunggu konfirmasi.`.trim(), 'Konfirmasi di Kelola Izin / Catatan Kehadiran.')
+    }
+  }
+
+  for (const c of koreksiPerUser.values()) {
+    const k = kar.get(String(c.user_id))
+    const isi = [c.jam_masuk ? `masuk ${jamPendek(c.jam_masuk)}` : '', c.jam_pulang ? `pulang ${jamPendek(c.jam_pulang)}` : ''].filter(Boolean).join(', ')
+    tambah(k, c.user_id, c.jenis === 'KONFIRMASI_PULANG' ? 'KONFIRMASI_PULANG_MENUNGGU' : 'KOREKSI_MENUNGGU',
+      `Mengajukan ${isi} (${c.alasan_kode})${c.lewat_batas ? `, lewat batas (${c.lewat_batas_sebab}) - hanya Owner yang bisa menyetujui` : ''}.`,
+      'Putuskan di menu Persetujuan Absensi (Owner/Finance).')
+  }
+  for (const [uid, list] of lemburPerUser) {
+    for (const l of list) {
+      if (l.status === 'DISETUJUI') continue
+      const k = kar.get(uid)
+      tambah(k, uid, l.status === 'MENUNGGU_KARYAWAN' ? 'LEMBUR_MENUNGGU_KARYAWAN' : 'LEMBUR_MENUNGGU',
+        `Lembur sampai ${jamPendek(l.jam_selesai_rencana)}${l.sumber === 'ATASAN' ? ' (dibuat atasan)' : ''}: ${l.alasan}.`,
+        l.status === 'MENUNGGU_KARYAWAN' ? 'Menunggu karyawan menekan Terima.' : 'Putuskan di menu Persetujuan Absensi (boleh ubah jam).')
+    }
+  }
+  for (const o of lemburLama) {
+    if (tes(o.user_id)) continue
+    const k = kar.get(String(o.user_id))
+    tambah(k, o.user_id, 'LEMBUR_MENUNGGU', `${o.keterangan || `Lembur ${o.menit_lembur} menit`} (dari rekap tap pulang).`,
+      'Putuskan di Review Telat → Konfirmasi Lembur, atau tool putuskan_lembur Agen HRD.')
+  }
+
+  const ringkasan: Record<string, number> = {}
+  for (const m of masalah) ringkasan[m.jenis] = (ringkasan[m.jenis] || 0) + 1
+  return {
+    tanggal,
+    hari: rekap.hari,
+    jumlah_masalah: masalah.length,
+    ringkasan,
+    masalah,
+    diabaikan: Object.values(AKUN_TES),
+    catatan_data: catatanData.length ? catatanData : undefined,
+    keterangan:
+      'Hanya yang bermasalah. Belum pulang sebelum jam pulang, Hadir lengkap, Telat, Lembur, dan Izin/Sakit tidak ditampilkan ' +
+      '(lihat rekap_absensi_harian untuk semua). Batas koreksi H+1 jam 12:00 WIB, maksimal 2x per bulan termasuk konfirmasi pulang.',
+  }
+}
+
 const JALANKAN_TOOL: Record<string, (cfg: HubMcpConfig, args: Baris) => Promise<unknown>> = {
   daftar_karyawan: daftarKaryawan,
   rekap_absensi_harian: rekapAbsensiHarian,
+  masalah_absensi: masalahAbsensi,
 }
 
 // ----------------------------------------------------------------------------

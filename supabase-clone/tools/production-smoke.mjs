@@ -17,7 +17,8 @@ async function fetchText(path) {
 const html = await fetchText('/?smoke=' + Date.now());
 assert.match(html, new RegExp(`js/app\\.js\\?v=${version}`), 'HTML production belum memakai versi lokal terbaru');
 assert.match(html, /id="izin-foto"[^>]+accept="image\/\*"[^>]+capture="environment"/, 'Input kamera surat dokter tidak ditemukan');
-assert.match(html, /disimpan privat maksimal 15 hari/, 'Keterangan retensi bukti sakit tidak ditemukan');
+assert.match(html, /File dikompres otomatis dan disimpan privat\./, 'Keterangan bukti sakit tidak ditemukan');
+assert.doesNotMatch(html, /disimpan privat maksimal \d+ hari/, 'Lama penyimpanan foto masih tampil di layar karyawan');
 assert.doesNotMatch(html, /MODE CAMPURAN/, 'Popup mode campuran muncul kembali');
 
 const [app, backend, storage, sw] = await Promise.all([

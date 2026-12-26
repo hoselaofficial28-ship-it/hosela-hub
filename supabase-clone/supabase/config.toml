@@ -32,3 +32,8 @@ verify_jwt = false
 # kunci sumber masing-masing (Authorization: Bearer <NOTIF_AGEN_KEY_*>), bukan JWT
 # Supabase; kunci dicek di dalam function (salah = 401, belum diisi = 503).
 verify_jwt = false
+
+[functions.kirim-push]
+# Notifikasi HP (web push). Cron mengirim header x-push-secret (PUSH_CRON_SECRET);
+# uji dari aplikasi memakai JWT pengguna yang dicek ulang di dalam function.
+verify_jwt = false

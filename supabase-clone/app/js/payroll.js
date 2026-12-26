@@ -526,12 +526,59 @@ function renderPayrollPreview(res, bulanKey) {
  '<div style="font-size:13px;font-weight:800;color:var(--green);white-space:nowrap">Rp '+(parseInt(r.totalGaji || r.total || 0, 10) || 0).toLocaleString('id-ID')+'</div>' +
  '</div>' +
  renderPayrollMiniBreakdown(r) +
+ '<div class="payroll-catatan-absensi" data-user="'+salaryEsc(r.userId || '')+'"></div>' +
  buttonHtml +
  '<div id="'+detailId+'" style="display:none"></div>' +
  '</div>';
  });
  }
  el.innerHTML = html;
+ if (data.length) muatCatatanAbsensiGaji(bulanKey);
+}
+
+// Catatan absensi per karyawan di rekap gaji (26 Des): koreksi/konfirmasi pulang,
+// lembur dari aplikasi, dan hari "setengah hari" (lewat batas koreksi). Keputusan
+// Ko 26 Des: setengah hari HANYA ditandai, gaji tidak dipotong otomatis.
+var PAYROLL_STATUS_PENDEK = { MENUNGGU: 'menunggu', DISETUJUI: 'disetujui', DITOLAK: 'ditolak' };
+function payrollTanggalPendek(t) {
+ var m = String(t || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+ var bln = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+ return m ? Number(m[3]) + ' ' + bln[Number(m[2]) - 1] : String(t || '-');
+}
+function payrollCatatanAbsensiHtml(c) {
+ if (!c) return '';
+ var baris = [];
+ var p = c.pengajuan || [];
+ if (p.length) baris.push('<b>Koreksi/konfirmasi pulang ' + p.length + 'x:</b> ' + p.map(function(x) {
+  return payrollTanggalPendek(x.tanggal) + ' ' + (x.jenis === 'KONFIRMASI_PULANG' ? 'konfirmasi pulang' : 'koreksi') + ' ' +
+   (PAYROLL_STATUS_PENDEK[x.status] || String(x.status || '').toLowerCase()) + (x.lewatBatas ? ' (lewat batas)' : '');
+ }).join(', '));
+ var l = c.lembur || [];
+ if (l.length) baris.push('<b>Lembur dari aplikasi:</b> ' + l.map(function(x) {
+  return payrollTanggalPendek(x.tanggal) + ' ' + (x.status === 'DISETUJUI' ? 's.d. ' + (x.disetujui || '-') : 'ditolak');
+ }).join(', '));
+ var h = c.setengahHari || [];
+ if (h.length) baris.push('<b class="payroll-setengah">Setengah hari ' + h.length + 'x (lewat batas koreksi, gaji belum dipotong):</b> ' + h.map(function(x) {
+  return payrollTanggalPendek(x.tanggal) + (x.ada === 'MASUK' ? ' hanya tap masuk' : ' hanya tap pulang');
+ }).join(', ') + '. Potongan diputuskan lewat Penghargaan &amp; Denda.');
+ return baris.length ? '<div class="payroll-catatan-isi">' + baris.map(function(b) { return '<p>' + b + '</p>'; }).join('') + '</div>' : '';
+}
+function muatCatatanAbsensiGaji(bulanKey) {
+ gasCall('getCatatanAbsensiGaji', [bulanKey], function(r) {
+  var map = (r && r.success && r.data) || null;
+  document.querySelectorAll('.payroll-catatan-absensi').forEach(function(el) {
+   if (!r || r.success === false) {
+    // Fitur belum terpasang di database: rekap gaji tetap jalan, sebabnya ditampilkan.
+    el.innerHTML = '<p class="field-help">Catatan absensi gagal dimuat: ' + salaryEsc((r && r.msg) || 'tidak ada balasan') + '</p>';
+    return;
+   }
+   el.innerHTML = payrollCatatanAbsensiHtml(map && map[el.getAttribute('data-user')]);
+  });
+ }, function(err) {
+  document.querySelectorAll('.payroll-catatan-absensi').forEach(function(el) {
+   el.innerHTML = '<p class="field-help">Catatan absensi gagal dimuat: ' + salaryEsc(String((err && err.message) || err || 'koneksi')) + '</p>';
+  });
+ });
 }
 
 function renderPayrollMiniBreakdown(r) {

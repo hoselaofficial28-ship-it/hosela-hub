@@ -1,5 +1,5 @@
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbw6q_5ZaIGrekeBwZ5TKh6X1GpWkFHsa5i6whdwacQkTEa-vvNezHlxFMEQFKZkmm5ffQ/exec';
-var APP_VERSION = '20261226c';
+var APP_VERSION = '20261226d';
 var currentUser = null;
 var currentBagian = null;
 var pinBuffer = '';
@@ -149,6 +149,8 @@ var MENU_I18N = {
  's-notifikasi': { en:['Notifications','Alerts & updates'], zh:['通知','提醒与信息'] },
  's-absensi-camera': { en:['Camera Attendance','Photo & office location'], zh:['拍照考勤','照片与办公地点'] },
  's-catatan-kehadiran': { en:['Attendance Log','Check-in & check-out history'], zh:['考勤记录','上下班记录'] },
+ 's-absensi-saya': { en:['My Attendance','Corrections, check-out, overtime'], zh:['我的考勤','补卡、下班确认、加班'] },
+ 's-persetujuan-absensi': { en:['Attendance Approval','Check-out, corrections, overtime'], zh:['考勤审批','下班确认、补卡、加班'] },
  's-izin': { en:['Leave / Sick','Submit absence request'], zh:['请假 / 病假','提交缺勤申请'] },
  's-slip-gaji': { en:['Payslip','Your salary history'], zh:['工资单','薪资记录'] },
  's-kalender': { en:['Holiday Calendar','Manage holidays'], zh:['假期日历','管理假期'] },
@@ -470,6 +472,12 @@ function invalidateReadCacheAfterMutation(action) {
   ,bulkAssignEmployeeShift: ['getShiftManagementData','getAbsensiMatrix','getAbsensiMatrixUser','getAbsensiRekap','getRekapBulananSemua','getPayrollPreview']
   ,saveEmployeeShiftOverride: ['getShiftManagementData','getAbsensiMatrix','getAbsensiMatrixUser','getAbsensiRekap','getRekapBulananSemua','getPayrollPreview']
   ,saveShiftTemplate: ['getShiftManagementData']
+  ,ajukanKonfirmasiPulang: ['getAbsensiCameraToday','getAbsensiMatrix','getAbsensiMatrixUser','getNotifikasi','getHomeData']
+  ,ajukanKoreksiAbsensi: ['getAbsensiMatrix','getAbsensiMatrixUser','getNotifikasi','getHomeData']
+  ,ajukanLembur: ['getNotifikasi','getHomeData']
+  ,jawabLemburAtasan: ['getNotifikasi','getHomeData']
+  ,putuskanPengajuanAbsensi: ['getAbsensiMatrix','getAbsensiMatrixUser','getAbsensiRekap','getRekapBulananSemua','getAllAbsensiRekap','getPayrollPreview','getPayrollDetail','getHomeData','getNotifikasi']
+  ,putuskanLemburPengajuan: ['getAbsensiMatrix','getAbsensiMatrixUser','getAbsensiRekap','getRekapBulananSemua','getAllAbsensiRekap','getPayrollPreview','getPayrollDetail','getHomeData','getNotifikasi']
   ,simpanShiftRentang: ['getShiftManagementData','getAbsensiMatrix','getAbsensiMatrixUser','getAbsensiRekap','getRekapBulananSemua','getAllAbsensiRekap','getPayrollPreview','getPayrollDetail']
  };
  (affected[action] || []).forEach(cacheClearAction);
@@ -952,6 +960,9 @@ function goTo(id) {
  if (id === 's-catatan-kehadiran') loadAttendanceMatrix();
  if (id === 's-catatan-kehadiran' && typeof loadTeguranSaya === 'function') loadTeguranSaya();
  if (id === 's-shift-saya') loadShiftSayaLayar();
+ if (id === 's-absensi-saya' && typeof loadAbsensiSaya === 'function') loadAbsensiSaya(true);
+ if (id === 's-persetujuan-absensi' && typeof loadPersetujuanAbsensi === 'function') loadPersetujuanAbsensi();
+ if (id === 's-notifikasi' && typeof renderKartuNotifikasiHp === 'function') renderKartuNotifikasiHp();
  if (id === 's-setting-gaji') loadSalarySettings();
  if (id === 's-payroll') loadPayroll();
  if (id === 's-slip-gaji') loadSlipGaji();
@@ -1440,22 +1451,45 @@ function refreshWajibBacaPeraturan(paksa) {
  });
 }
 
-// Shortcut PWA: /?goto=camera|slip|peraturan langsung membuka layar terkait.
+// Shortcut PWA & tombol notifikasi HP: /?goto=... membuka layar terkait.
+// (26 Des: sebelumnya fungsi ini tidak pernah dipanggil, kini dipanggil saat Beranda siap.)
+var PETA_GOTO = {
+ camera: 's-absensi-camera',
+ absensi: 's-absensi-camera',
+ slip: 's-slip-gaji',
+ gaji: 's-slip-gaji',
+ peraturan: 's-peraturan',
+ aturan: 's-peraturan',
+ notifikasi: 's-notifikasi',
+ 'absensi-saya': 's-absensi-saya',
+ persetujuan: 's-persetujuan-absensi'
+};
+var GOTO_FORM_ABSENSI = { 'konfirmasi-pulang': 'konfirmasi', 'ajukan-lembur': 'lembur', 'pengingat-pulang': 'pengingat' };
+
+function bukaTautanAplikasi(params) {
+ if (!params || !currentUser) return false;
+ var goto = String((params.get && params.get('goto')) || '').toLowerCase();
+ if (!goto) return false;
+ var tgl = String((params.get && params.get('tgl')) || '');
+ if (GOTO_FORM_ABSENSI[goto] && typeof bukaAbsensiSayaDengan === 'function') {
+  if (currentUser.bagian === 'Owner' || currentUser.bagian === 'Finance') { goTo('s-home'); return true; }
+  bukaAbsensiSayaDengan(GOTO_FORM_ABSENSI[goto], /^\d{4}-\d{2}-\d{2}$/.test(tgl) ? tgl : '');
+  return true;
+ }
+ var tujuan = PETA_GOTO[goto];
+ if (!tujuan || !document.getElementById(tujuan)) return false;
+ goTo(tujuan);
+ return true;
+}
+
 function bukaGotoAwal() {
  if (!_gotoAwal) return;
- var peta = {
-  camera: 's-absensi-camera',
-  absensi: 's-absensi-camera',
-  slip: 's-slip-gaji',
-  gaji: 's-slip-gaji',
-  peraturan: 's-peraturan',
-  aturan: 's-peraturan',
- };
- var tujuan = peta[_gotoAwal];
+ var params;
+ try { params = new URLSearchParams(location.search || ''); } catch (e) { params = null; }
+ if (!params || !params.get('goto')) { params = new URLSearchParams('goto=' + encodeURIComponent(_gotoAwal)); }
  _gotoAwal = '';
- try { history.replaceState(null, '', location.pathname); } catch (e) {}
- if (!tujuan) return;
- setTimeout(function() { goTo(tujuan); }, 120);
+ try { history.replaceState({ screen: 's-home' }, '', location.pathname + '#home'); } catch (e) {}
+ setTimeout(function() { bukaTautanAplikasi(params); }, 120);
 }
 
 // Siapa yang boleh melihat menu "Shift Saya": karyawan (bukan Owner/Finance)
@@ -1549,6 +1583,12 @@ function loadHome(forceRefresh) {
  menus.push({id:'s-notifikasi', icon:'bell', bg:'#fee2e2', label:'Notifikasi', sub:'Peringatan & info'});
  menus.push({id:'s-absensi-camera', icon:'camera', bg:'#e8f0ff', label:'Absensi Kamera', sub:'Foto & lokasi kantor'});
  menus.push({id:'s-catatan-kehadiran', icon:'calendar', bg:'#e8f0ff', label:'Catatan Kehadiran', sub:'Riwayat masuk & pulang'});
+ // Absensi Saya (26 Des): koreksi, konfirmasi pulang, lembur. Owner/Finance tidak memakai absensi.
+ if (u.bagian !== 'Owner' && u.bagian !== 'Finance')
+  menus.push({id:'s-absensi-saya', icon:'calendar', bg:'#fee2e2', label:'Absensi Saya', sub:'Koreksi, konfirmasi pulang, lembur'});
+ // Penyetuju konfirmasi pulang, koreksi, dan lembur = Ko + Desi (keputusan Ko 26 Des).
+ if (u.bagian === 'Owner' || u.bagian === 'Finance')
+  menus.push({id:'s-persetujuan-absensi', icon:'check', bg:'#dcfce7', label:'Persetujuan Absensi', sub:'Konfirmasi pulang, koreksi, lembur'});
  menus.push({id:'s-izin', icon:'edit', bg:'#d1fae5', label:'Izin / Sakit', sub:'Ajukan ketidakhadiran'});
   // Menu Shift Saya HANYA untuk karyawan yang diizinkan Owner (boleh_pilih_shift).
   if (bolehMenuShiftSaya(u))
@@ -1590,6 +1630,8 @@ menus.push({id:'s-slip-gaji', icon:'receipt', bg:'#e0f2fe', label:'Slip Gaji', s
  if (typeof cekChecklistTertunda === 'function') setTimeout(cekChecklistTertunda, 1200);
  setTimeout(function () { if (typeof terapkanBadgePersetujuan === 'function') terapkanBadgePersetujuan(); }, 900);
  if (typeof cekTanggalMulaiKerja === 'function') cekTanggalMulaiKerja();
+ if (typeof pastikanLanggananPush === 'function') setTimeout(pastikanLanggananPush, 700);
+ bukaGotoAwal();
  applyLanguageText();
  setTimeout(prefetchCommonData, 450);
 
@@ -1756,7 +1798,9 @@ function terapkanBadgePersetujuan() {
    review: (Number(r.overtime) || 0) + (Number(r.lateLeave) || 0),
    izin: Number(r.izin) || 0
   };
+  window._badgePersetujuan.absensi = Number(r.absensi) || 0;
   setMenuBadgeJumlah('s-review-telat', window._badgePersetujuan.review);
+  setMenuBadgeJumlah('s-persetujuan-absensi', window._badgePersetujuan.absensi);
   setMenuBadgeJumlah('s-kelola-izin', window._badgePersetujuan.izin);
   if (typeof applyDesktopNavigation === 'function') applyDesktopNavigation();
  }, function () {});
@@ -2166,8 +2210,8 @@ function startHomeClock() {
 }
 
 function menuCategory(m) {
- if (['s-absensi-camera','s-catatan-kehadiran','s-izin','s-slip-gaji'].indexOf(m.id) !== -1) return 'Kehadiran & Personal';
- if (['s-kelola-izin','s-payroll','s-kontrak','s-teguran','s-setting-gaji','s-sanksi-manual','s-review-telat','s-laporan-absensi','s-kalender','s-shift-settings'].indexOf(m.id) !== -1) return 'Finance & Owner';
+ if (['s-absensi-camera','s-catatan-kehadiran','s-absensi-saya','s-izin','s-slip-gaji'].indexOf(m.id) !== -1) return 'Kehadiran & Personal';
+ if (['s-persetujuan-absensi','s-kelola-izin','s-payroll','s-kontrak','s-teguran','s-setting-gaji','s-sanksi-manual','s-review-telat','s-laporan-absensi','s-kalender','s-shift-settings'].indexOf(m.id) !== -1) return 'Finance & Owner';
  if (['s-jobdesk','s-work-checklist','s-kpi-check','s-papan-peringkat','s-peraturan'].indexOf(m.id) !== -1) return 'Kerja & Produktivitas';
  if (['s-pengumuman','s-ide','s-notifikasi','s-tambah-pengumuman'].indexOf(m.id) !== -1) return 'Komunikasi Tim';
  return 'Akun';
@@ -4271,8 +4315,10 @@ function doLogout() {
  _homeLoaded = false;
  _homeLoadedUserId = '';
  _prefetchStarted = false;
+ // Lepas langganan notifikasi HP dulu (butuh sesi login), baru keluar dari Supabase.
+ var keluarSupabase = function(){ if (window.sb && window.sb.auth) window.sb.auth.signOut().catch(function(){}); };
  clearLoginSession();
- if (window.sb && window.sb.auth) window.sb.auth.signOut().catch(function(){});
+ if (typeof lepasLanggananPushSaatKeluar === 'function') lepasLanggananPushSaatKeluar(keluarSupabase); else keluarSupabase();
  localStorage.removeItem('hh_username');
  goTo('s-login');
  document.getElementById('login-password').value = '';
@@ -5948,9 +5994,9 @@ function attendancePhotoRowHtml(r) {
  // Selama penyimpanan foto belum diaktifkan, jangan tampilkan status foto sama
  // sekali (biar tidak ada tulisan "belum tersimpan" di layar karyawan).
  if (!photoStorageEnabled()) return '';
- if (r.uploadStatus === 'EXPIRED') {
-  return '<div style="margin-top:4px;font-size:11px;color:var(--text-muted);font-weight:600">Foto otomatis dihapus setelah 15 hari.</div>';
- }
+ // Foto yang sudah dihapus otomatis: tidak ada tulisan apa pun. Keputusan Ko 26 Des 2026:
+ // lama penyimpanan foto cukup diatur sistem, tidak ditampilkan di layar karyawan.
+ if (r.uploadStatus === 'EXPIRED') return '';
  var bisaKirimUlang = !!(_pendingAttendancePhoto && r.id && _pendingAttendancePhoto.eventId === r.id);
  var teks = r.uploadStatus === 'FAILED'
   ? 'Foto belum tersimpan: ' + (r.uploadError || 'penyebab tidak dicatat')

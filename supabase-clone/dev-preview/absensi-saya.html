@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pratinjau — Absensi Saya, Persetujuan, Notifikasi HP</title>
+<link rel="stylesheet" href="/css/style.css?v=pratinjau">
+<style>
+ /* Pratinjau lokal: DATA CONTOH, tidak tersambung ke Supabase, tidak menyimpan apa pun. */
+ body{background:#f0f4f8}
+ .pv-bar{position:fixed;top:6px;left:6px;right:6px;z-index:10000;display:flex;gap:5px;flex-wrap:wrap;align-items:center;font:700 11px/1.2 Arial,sans-serif}
+ .pv-bar b{background:#92400e;color:#fff;padding:6px 8px;border-radius:999px}
+ .pv-bar a{background:#fff7ed;color:#92400e;padding:6px 9px;border-radius:999px;text-decoration:none;border:1px solid #fed7aa}
+ #pv-error{position:fixed;inset:auto 8px 60px 8px;z-index:10001;background:#fff1f0;color:#b42318;border:1px solid #fecdca;font:600 12px/1.4 Arial,sans-serif;padding:10px;border-radius:8px;display:none;white-space:pre-wrap}
+ #pv-banner{padding:56px 14px 14px;max-width:520px;margin:0 auto}
+ #pv-banner h3{font:800 12px Arial,sans-serif;color:#64748b;margin:14px 0 6px}
+</style>
+</head>
+<body>
+<nav class="pv-bar" id="pv-bar"><b>PRATINJAU · DATA CONTOH</b>
+ <a href="?">Absensi Saya</a><a href="?form=konfirmasi">Konfirmasi pulang</a><a href="?form=koreksi">Koreksi</a><a href="?form=lembur">Lembur</a><a href="?form=pengingat">Pengingat (iPhone)</a>
+ <a href="?layar=penyetuju">Persetujuan (Ko/Desi)</a><a href="?layar=banner">Banner notifikasi</a></nav>
+<div id="layar"></div>
+<div id="pv-banner" hidden></div>
+<div class="toast" id="toast"></div>
+<div id="pv-error"></div>
+<script>
+(async function () {
+ 'use strict';
+ var q = new URLSearchParams(location.search);
+ if (q.get('bersih')) document.getElementById('pv-bar').remove();
+ function tampilError(e) { var box = document.getElementById('pv-error'); box.style.display = 'block'; box.textContent = 'Pratinjau error: ' + (e && e.stack ? e.stack : e); }
+ window.addEventListener('error', function (ev) { tampilError(ev.error || ev.message); });
+ try {
+  var sekarang = new Date();
+  var hariIni = sekarang.getFullYear() + '-' + String(sekarang.getMonth() + 1).padStart(2, '0') + '-' + String(sekarang.getDate()).padStart(2, '0');
+  function geser(n) { var d = new Date(hariIni + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  var bulan = hariIni.slice(0, 7);
+  var jamNow = String(sekarang.getHours()).padStart(2, '0') + ':' + String(sekarang.getMinutes()).padStart(2, '0');
+  // Supaya tombol "Konfirmasi pulang" terlihat, jadwal pulang contoh dibuat 1 jam sebelum jam sekarang.
+  var jamPulang = String(Math.max(1, sekarang.getHours() - 1)).padStart(2, '0') + ':00';
+  var jamMasuk = String(Math.max(0, sekarang.getHours() - 9)).padStart(2, '0') + ':00';
+  var aturan = { maksPerBulan: 2, batasHari: 1, batasJam: '12:00', menitPengingatKedua: 15, alasan: [
+   { kode: 'LUPA_TAP', label: 'Lupa tap' }, { kode: 'HP_MATI', label: 'HP mati / baterai habis' }, { kode: 'SINYAL_GPS', label: 'Sinyal atau GPS bermasalah' },
+   { kode: 'APLIKASI_ERROR', label: 'Aplikasi error' }, { kode: 'TUGAS_LUAR', label: 'Tugas di luar kantor' }, { kode: 'LAINNYA', label: 'Lainnya (tulis alasannya)' }] };
+  function hari(n) { return Number(geser(n).slice(8, 10)); }
+  var days = {};
+  function sel(n, isi) { if (geser(n).slice(0, 7) === bulan) days[hari(n)] = Object.assign({ jadwalMasuk: '08:00', jadwalPulang: '17:00', shiftName: 'Shift Pagi', rows: [] }, isi); }
+  sel(0, { masuk: jamMasuk + ':03', jadwalMasuk: jamMasuk, jadwalPulang: jamPulang });
+  sel(-1, { masuk: '07:58:00' });
+  sel(-2, { masuk: '07:55:00', pulang: '17:04:00' });
+  sel(-3, { pulang: '17:02:00' });
+  sel(-4, { rejected: true, rows: [{ tipe: 'MASUK', jam: '07:51:00', status: 'DITOLAK', catatan: 'Di luar radius kantor' }] });
+  sel(-5, { masuk: '08:21:00', pulang: '17:00:00', telat: true });
+  sel(-6, { absen: true, absenOtomatis: true, absenSebab: 'TANPA_TAP' });
+  var dataSaya = {
+   success: true, bulan: bulan, hariIni: hariIni, sekarang: hariIni + ' ' + jamNow, aturan: aturan,
+   jatah: { maks: 2, terpakai: 1 },
+   jadwalHariIni: { shift: 'Shift Pagi', masuk: jamMasuk, pulang: jamPulang, batasPulang: jamPulang },
+   pengajuan: [{ id: 'k1', jenis: 'KOREKSI', tanggal: geser(-8), jamMasuk: '08:00', jamPulang: null, alasan: 'Lupa tap', adaFoto: true, saksi: null, status: 'DISETUJUI', lewatBatas: false, catatan: null, dibuat: geser(-8) + 'T05:00:00Z' }],
+   lembur: [{ id: 'l1', tanggal: geser(1), sumber: 'ATASAN', dari: 'Sanjaya', rencana: '20:00', disetujui: null, alasan: 'Stok opname akhir tahun', status: 'MENUNGGU_KARYAWAN', dibuat: hariIni + 'T09:00:00Z' }],
+   saksi: [{ id: 's1', nama: 'Agus', jabatan: 'Kepala Gudang' }, { id: 's2', nama: 'Sanjaya', jabatan: 'Owner' }],
+  };
+  var dataPenyetuju = {
+   success: true, peran: q.get('peran') === 'finance' ? 'Finance' : 'Owner',
+   pengajuan: [
+    { id: 'c1', nama: 'Contoh Karyawan A', jenis: 'KONFIRMASI_PULANG', tanggal: hariIni, jamPulang: '17:00', tapMasuk: '08:01', tapPulang: null, tapDitolak: 0, shift: 'Shift Pagi', jadwalMasuk: '08:00', jadwalPulang: '17:00', alasan: 'HP mati / baterai habis', jarak: 640, akurasi: 18, lewatBatas: false, jatahTerpakai: 1, terkunci: false },
+    { id: 'c2', nama: 'Contoh Karyawan B', jenis: 'KOREKSI', tanggal: geser(-3), jamMasuk: '08:00', jamPulang: null, tapMasuk: null, tapPulang: '17:02', tapDitolak: 0, shift: 'Shift Pagi', jadwalMasuk: '08:00', jadwalPulang: '17:00', alasan: 'Lupa tap', saksi: 'Agus', lewatBatas: true, sebab: 'BATAS_WAKTU', jatahTerpakai: 2, terkunci: false },
+   ],
+   lembur: [
+    { id: 'l9', nama: 'Contoh Karyawan C', tanggal: hariIni, sumber: 'KARYAWAN', status: 'MENUNGGU', rencana: '20:30', jadwalPulang: '17:00', alasan: 'Packing pesanan promo belum selesai', terkunci: false },
+    { id: 'l8', nama: 'Contoh Karyawan A', tanggal: geser(1), sumber: 'ATASAN', status: 'MENUNGGU_KARYAWAN', rencana: '20:00', jadwalPulang: '17:00', alasan: 'Stok opname akhir tahun', terkunci: false },
+   ],
+   riwayat: [{ jenis: 'LEMBUR', nama: 'Contoh Karyawan B', tanggal: geser(-2), status: 'DISETUJUI', oleh: 'Desi', catatan: null, waktu: geser(-2) + 'T12:00:00Z', jam: '19:00' },
+             { jenis: 'KOREKSI', nama: 'Contoh Karyawan C', tanggal: geser(-5), status: 'DITOLAK', oleh: 'Sanjaya', catatan: 'Tidak ada di CCTV', waktu: geser(-4) + 'T03:00:00Z' }],
+   karyawan: [{ id: 'k1', nama: 'Contoh Karyawan A', bagian: 'Packing' }, { id: 'k2', nama: 'Contoh Karyawan B', bagian: 'Live' }],
+  };
+  window.currentUser = { id: 'u-contoh', nama: 'Contoh Karyawan A', bagian: 'Packing' };
+  window.gasCall = function (aksi, args, ok) {
+   setTimeout(function () {
+    if (aksi === 'getAbsensiSaya') return ok(dataSaya);
+    if (aksi === 'getAbsensiMatrix') return ok({ success: true, users: [{ id: 'u-contoh', days: days }] });
+    if (aksi === 'getPersetujuanAbsensi') return ok(dataPenyetuju);
+    if (aksi === 'ajukanKonfirmasiPulang') return ok({ success: true, msg: 'Pulang ' + args[0] + ' tercatat, menunggu verifikasi. (pratinjau: tidak disimpan)' });
+    if (aksi === 'ajukanKoreksiAbsensi') return ok({ success: true, msg: 'Koreksi terkirim, menunggu persetujuan. (pratinjau: tidak disimpan)' });
+    if (aksi === 'ajukanLembur') return ok({ success: true, msg: 'Pengajuan lembur sampai ' + args[1] + ' terkirim. (pratinjau)' });
+    ok({ success: true, msg: 'Pratinjau: aksi ' + aksi + ' tidak disimpan.' });
+   }, 150);
+  };
+  window.showToast = function (m) { var t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); setTimeout(function () { t.classList.remove('show'); }, 2600); };
+  window.goTo = function () {};
+  window.cacheClearAction = function () {};
+  window.openIzinPhoto = function () { showToast('Pratinjau: foto tidak dibuka'); };
+  window.photoStorageUpload = function (o, done) { done(null, { path: 'u-contoh/contoh.jpg' }); };
+  window.encodeIzinPhoto = function (c) { return c.toDataURL('image/jpeg', 0.6); };
+  window.attendanceDataUrlByteLength = function (d) { return Math.round(String(d).length * 0.75); };
+  window.isPWAInstalled = function () { return false; };
+  window.APP_VERSION = 'pratinjau';
+  function muat(src) { return new Promise(function (ok, gagal) { var s = document.createElement('script'); s.src = src + '?v=pratinjau'; s.onload = ok; s.onerror = function () { gagal(new Error(src + ' gagal dimuat')); }; document.body.appendChild(s); }); }
+  await muat('/js/push.js');
+  await muat('/js/absensi-saya.js');
+  await muat('/js/persetujuan-absensi.js');
+
+  if (q.get('layar') === 'banner') {
+   var box = document.getElementById('pv-banner');
+   box.hidden = false;
+   var contoh = [
+    ['Android, belum diizinkan', { ua: 'Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile', adaSW: true, adaPush: true, adaNotif: true, izin: 'default' }],
+    ['Android, diblokir', { ua: 'Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile', adaSW: true, adaPush: true, adaNotif: true, izin: 'denied' }],
+    ['iPhone dibuka dari Safari (belum dipasang)', { ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Safari/604.1', adaSW: true, standalone: false }],
+    ['iPhone dari layar utama, belum diizinkan', { ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Safari/604.1', adaSW: true, adaPush: true, adaNotif: true, standalone: true, izin: 'default' }],
+    ['iPhone iOS lama', { ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_3 like Mac OS X) Safari/604.1', adaSW: true, standalone: true }],
+   ];
+   box.innerHTML = contoh.map(function (c, i) {
+    var isi = pushIsiBanner(pushInfoPerangkat(c[1]));
+    return '<h3>' + pushEsc(c[0]) + '</h3><section class="push-banner"><div class="push-banner-icon"></div><div class="push-banner-body"><b>' + pushEsc(isi.judul) + '</b><p>' + pushEsc(isi.teks) + '</p>' +
+     (isi.langkah.length ? '<ol>' + isi.langkah.map(function (l) { return '<li>' + pushEsc(l) + '</li>'; }).join('') + '</ol>' : '') +
+     '<div class="push-banner-actions">' + (isi.tombol ? '<button class="btn btn-primary btn-sm" type="button">' + pushEsc(isi.tombol) + '</button>' : '') + '<button class="btn btn-secondary btn-sm" type="button">Nanti</button></div></div></section>';
+   }).join('');
+   return;
+  }
+
+  var html = await fetch('/index.html').then(function (r) { return r.text(); });
+  var penyetuju = q.get('layar') === 'penyetuju';
+  var id = penyetuju ? 's-persetujuan-absensi' : 's-absensi-saya';
+  var a = html.indexOf('<div class="screen" id="' + id + '">');
+  var b = html.indexOf(penyetuju ? '<!-- PENGATURAN SHIFT (Owner/Finance) -->' : '<!-- PERSETUJUAN ABSENSI', a);
+  if (a < 0 || b < 0) throw new Error('Layar ' + id + ' tidak ketemu di index.html');
+  document.getElementById('layar').innerHTML = html.slice(a, b);
+  document.getElementById(id).classList.add('active');
+  if (penyetuju) { loadPersetujuanAbsensi(); return; }
+  loadAbsensiSaya(true);
+  var form = q.get('form');
+  if (form) setTimeout(function () {
+   // Lokasi contoh (tanpa meminta izin lokasi browser).
+   try { Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: function (ok) { ok({ coords: { latitude: -6.2, longitude: 106.8, accuracy: 12 } }); } } }); } catch (e) {}
+   if (form === 'konfirmasi') bukaKonfirmasiPulang();
+   if (form === 'koreksi') bukaFormKoreksi(geser(-3).slice(0, 7) === bulan ? geser(-3) : hariIni);
+   if (form === 'lembur') bukaFormLembur();
+   if (form === 'pengingat') bukaPilihanPengingatPulang();
+  }, 600);
+ } catch (e) { tampilError(e); }
+})();
+</script>
+</body>
+</html>

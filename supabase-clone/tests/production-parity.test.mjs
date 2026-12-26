@@ -5,10 +5,14 @@ const html = readFileSync(new URL('../app/index.html', import.meta.url), 'utf8')
 const app = readFileSync(new URL('../app/js/app.js', import.meta.url), 'utf8');
 const payroll = readFileSync(new URL('../app/js/payroll.js', import.meta.url), 'utf8');
 const checklist = readFileSync(new URL('../app/js/work-checklist.js', import.meta.url), 'utf8');
+// 26 Des 2026: modul notifikasi HP, Absensi Saya, Persetujuan Absensi.
+const modulBaru = ['push', 'absensi-saya', 'persetujuan-absensi']
+  .map((n) => readFileSync(new URL('../app/js/' + n + '.js', import.meta.url), 'utf8'));
 const backend = readFileSync(new URL('../app/js/real-backend.js', import.meta.url), 'utf8');
 
 const calledActions = new Set(
-  [...app.matchAll(/gasCall\('([^']+)'/g), ...payroll.matchAll(/gasCall\('([^']+)'/g), ...checklist.matchAll(/gasCall\('([^']+)'/g)]
+  [...app.matchAll(/gasCall\('([^']+)'/g), ...payroll.matchAll(/gasCall\('([^']+)'/g), ...checklist.matchAll(/gasCall\('([^']+)'/g),
+    ...modulBaru.flatMap((src) => [...src.matchAll(/gasCall\('([^']+)'/g)])]
     .map((match) => match[1]),
 );
 const realHandlers = new Set(
@@ -17,7 +21,7 @@ const realHandlers = new Set(
 );
 const missingHandlers = [...calledActions].filter((action) => !realHandlers.has(action)).sort();
 
-assert.equal(calledActions.size, 113, 'Jumlah aksi frontend berubah; audit handler Supabase wajib diperbarui');
+assert.equal(calledActions.size, 129, 'Jumlah aksi frontend berubah; audit handler Supabase wajib diperbarui');
 assert.deepEqual(missingHandlers, [], `Aksi frontend tanpa handler Supabase: ${missingHandlers.join(', ')}`);
 
 const expectedScreens = [

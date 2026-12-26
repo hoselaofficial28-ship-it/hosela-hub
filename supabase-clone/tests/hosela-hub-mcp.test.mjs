@@ -67,7 +67,22 @@ const leave_requests = [
 const holidays = [{ tanggal: '2026-12-25', nama: 'Hari Natal', difasilitasi: true }];
 const siang = [{ shift_id: 's2', shift_name: 'Shift Siang', jam_masuk: '12:00:00', jam_pulang: '20:00:00', sumber: 'PENEMPATAN' }];
 const jadwal = { [U(7)]: siang, [U(16)]: siang };
-const tabel = { profiles, attendance_events, attendance_details, attendance_anomalies, leave_requests, holidays };
+// 26 Des 2026: pengajuan yang menunggu (tool masalah_absensi).
+const JAYA = '7d1e3f88-1b10-4486-9361-e38211376330';
+const overtime_requests = [
+  { id: 'o1', user_id: U(11), tanggal: TGL, menit_lembur: 180, keterangan: 'Pulang 21:00, lembur 180 menit', status: 'MENUNGGU' },
+  { id: 'o2', user_id: U(1), tanggal: TGL, menit_lembur: 60, keterangan: 'Sudah diputus', status: 'DISETUJUI' },
+];
+const lembur_pengajuan = [
+  { id: 'l1', user_id: U(7), tanggal: TGL, jam_selesai_rencana: '22:00:00', jam_selesai_disetujui: null, alasan: 'Live tambahan', sumber: 'KARYAWAN', status: 'MENUNGGU' },
+  { id: 'l2', user_id: U(1), tanggal: TGL, jam_selesai_rencana: '19:00:00', jam_selesai_disetujui: '19:00:00', alasan: 'Packing', sumber: 'ATASAN', status: 'DISETUJUI' },
+  { id: 'l3', user_id: JAYA, tanggal: TGL, jam_selesai_rencana: '21:00:00', jam_selesai_disetujui: null, alasan: 'Uji', sumber: 'KARYAWAN', status: 'MENUNGGU' },
+];
+const attendance_corrections = [
+  { id: 'c1', user_id: U(2), tanggal: TGL, jenis: 'KONFIRMASI_PULANG', jam_masuk: null, jam_pulang: '17:00:00', alasan_kode: 'LUPA_TAP', lewat_batas: false, lewat_batas_sebab: null, status: 'MENUNGGU' },
+  { id: 'c2', user_id: JAYA, tanggal: TGL, jenis: 'KOREKSI', jam_masuk: '08:00:00', jam_pulang: null, alasan_kode: 'LUPA_TAP', lewat_batas: false, lewat_batas_sebab: null, status: 'MENUNGGU' },
+];
+const tabel = { profiles, attendance_events, attendance_details, attendance_anomalies, leave_requests, holidays, overtime_requests, lembur_pengajuan, attendance_corrections };
 
 // ------------------------------------------------- PostgREST palsu (GET saja)
 const panggilanDb = [];
@@ -97,6 +112,7 @@ async function fetchPalsu(url, init = {}) {
     if (k === 'select' || k === 'order') continue;
     if (v.startsWith('eq.')) rows = rows.filter((r) => String(r[k]) === v.slice(3));
     else if (v.startsWith('not.in.(')) { const daftar = v.slice(8, -1).split(','); rows = rows.filter((r) => !daftar.includes(r[k])); }
+    else if (v.startsWith('in.(')) { const daftar = v.slice(4, -1).split(','); rows = rows.filter((r) => daftar.includes(String(r[k]))); }
     else throw new Error(`filter tidak dikenal di test: ${k}=${v}`);
   }
   const order = u.searchParams.get('order');
@@ -192,9 +208,9 @@ try {
   assert.equal((await kirim(null, { method: 'GET' })).status, 405, 'tanpa aliran SSE: GET dijawab 405');
   assert.equal((await rpc('resources/list')).json.error.code, -32601);
 
-  // ------------------------------------------------- tools/list: tepat 2 tool, semuanya baca saja
+  // ------------------------------------------------- tools/list: tepat 3 tool, semuanya baca saja
   const tools = (await rpc('tools/list')).json.result.tools;
-  assert.deepEqual(tools.map((t) => t.name), ['daftar_karyawan', 'rekap_absensi_harian']);
+  assert.deepEqual(tools.map((t) => t.name), ['daftar_karyawan', 'rekap_absensi_harian', 'masalah_absensi']);
   for (const t of tools) {
     assert.equal(t.annotations.readOnlyHint, true, `${t.name} harus readOnlyHint`);
     assert.equal(t.annotations.destructiveHint, false, `${t.name} tidak boleh destruktif`);
@@ -327,6 +343,48 @@ try {
   assert.equal(asing.isError, true);
   assert.match(asing.content[0].text, /Parameter tidak dikenal: hapus/);
 
+  // ------------------------------------------------- masalah_absensi (26 Des): hanya yang bermasalah, ringkas
+  const ma = isiTool(await panggilTool('masalah_absensi', { tanggal: TGL }));
+  assert.equal(ma.tanggal, TGL);
+  const jenisPer = {};
+  for (const m of ma.masalah) (jenisPer[m.nama] = jenisPer[m.nama] || []).push(m.jenis);
+  assert.deepEqual(jenisPer, {
+    'Uji B Telat': ['KONFIRMASI_PULANG_MENUNGGU'], // tidak dobel sebagai lupa tap pulang
+    'Uji D Absen': ['ABSEN'],
+    'Uji E Anomali': ['TAP_ANOMALI'],
+    'Uji F Ditolak': ['TAP_DITOLAK'],
+    'Uji J Kosong': ['ABSEN'],
+    'Uji M Siang Kosong': ['ABSEN'],
+    'Uji G Shift Siang': ['LEMBUR_MENUNGGU'],
+    'Uji K Lembur': ['LEMBUR_MENUNGGU'],
+  });
+  assert.deepEqual(ma.ringkasan, { KONFIRMASI_PULANG_MENUNGGU: 1, ABSEN: 3, TAP_ANOMALI: 1, TAP_DITOLAK: 1, LEMBUR_MENUNGGU: 2 });
+  assert.equal(ma.jumlah_masalah, 8);
+  assert.ok(!ma.masalah.some((m) => m.user_id === JAYA), 'akun tes Jaya diabaikan');
+  assert.deepEqual(ma.diabaikan, ['Jaya (akun tes pemilik)']);
+  assert.ok(!ma.masalah.some((m) => ['Uji A Lengkap', 'Uji C Sakit', 'Uji H Izin Telat', 'Uji I Belum Mulai'].includes(m.nama)), 'yang normal/izin tidak ditampilkan');
+  assert.match(ma.masalah.find((m) => m.nama === 'Uji B Telat').detail, /pulang 17:00/);
+  assert.match(ma.masalah.find((m) => m.nama === 'Uji G Shift Siang').detail, /sampai 22:00/);
+  assert.equal(ma.catatan_data, undefined);
+
+  // Telat + lupa tap pulang (tanpa konfirmasi) tetap terbaca sebagai lupa tap pulang.
+  const simpanKoreksi = attendance_corrections.splice(0);
+  const ma2 = isiTool(await panggilTool('masalah_absensi', { tanggal: TGL }));
+  const b2 = ma2.masalah.find((m) => m.nama === 'Uji B Telat');
+  assert.equal(b2.jenis, 'LUPA_TAP_PULANG');
+  assert.match(b2.tindakan, /2026-12-25 12:00/);
+  attendance_corrections.push(...simpanKoreksi);
+
+  // Tabel fitur baru belum terpasang: tool tetap jalan, sebabnya dicatat.
+  gagalkan = { sumber: 'attendance_corrections', status: 404, body: JSON.stringify({ code: 'PGRST205', message: "Could not find the table 'public.attendance_corrections' in the schema cache" }) };
+  const ma3 = isiTool(await panggilTool('masalah_absensi', { tanggal: TGL }));
+  assert.match(ma3.catatan_data.join(' '), /attendance_corrections belum tersedia/);
+  assert.equal(ma3.masalah.find((m) => m.nama === 'Uji B Telat').jenis, 'LUPA_TAP_PULANG');
+  gagalkan = null;
+  const salahMa = await panggilTool('masalah_absensi', { tanggal: '2026-13-01' });
+  assert.equal(salahMa.isError, true);
+  assert.match(salahMa.content[0].text, /2026-13-01/);
+
   // Error database ditampilkan apa adanya + nilai yang dipakai.
   gagalkan = { sumber: 'attendance_events', status: 500, body: JSON.stringify({ code: 'XX000', message: 'koneksi putus' }) };
   const gagal = await panggilTool('rekap_absensi_harian', { tanggal: TGL });
@@ -357,7 +415,8 @@ try {
   // ------------------------------------------------- jaminan baca saja (seluruh panggilan database)
   assert.ok(panggilanDb.length > 20);
   const sumberDipakai = [...new Set(panggilanDb.map((c) => c.path.replace('/rest/v1/', '')))].sort();
-  assert.deepEqual(sumberDipakai, ['attendance_anomalies', 'attendance_details', 'attendance_events', 'holidays', 'leave_requests', 'profiles', 'rpc/get_jadwal_karyawan']);
+  // 26 Des: + attendance_corrections, lembur_pengajuan, overtime_requests (tool masalah_absensi).
+  assert.deepEqual(sumberDipakai, ['attendance_anomalies', 'attendance_corrections', 'attendance_details', 'attendance_events', 'holidays', 'leave_requests', 'lembur_pengajuan', 'overtime_requests', 'profiles', 'rpc/get_jadwal_karyawan']);
   assert.ok(panggilanDb.every((c) => c.method === 'GET' && c.body === undefined), 'semua akses database = GET tanpa body');
 } finally {
   server.close();
@@ -375,4 +434,4 @@ assert.match(indexSrc, /Deno\.env\.get\('HOSELA_HUB_MCP_KEY'\)/);
 assert.match(config, /\[functions\.hosela-hub-mcp\][^[]*verify_jwt = false/);
 assert.doesNotMatch(mcpSrc + indexSrc, /eyJ[A-Za-z0-9_-]{20,}|sb_secret_|sbp_[A-Za-z0-9]{10,}/, 'tidak ada kunci asli di kode');
 
-console.log('MCP server Hosela Hub (baca saja): autentikasi, protokol, 2 tool, dan jaminan GET-only: ok');
+console.log('MCP server Hosela Hub (baca saja): autentikasi, protokol, 3 tool, dan jaminan GET-only: ok');

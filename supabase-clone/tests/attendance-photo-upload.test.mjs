@@ -75,7 +75,9 @@ assert.match(app, /cacheClear\('getAbsensiCameraToday' \+ JSON\.stringify\(\[cur
 assert.match(app, /loadAttendanceToday\(true\)/);
 assert.match(app, /function loadAttendanceToday\(forceFresh\)/);
 assert.match(app, /forceFresh \? \[currentUser\.id, 'fresh-' \+ Date\.now\(\)\] : \[currentUser\.id\]/);
-assert.match(app, /Foto otomatis dihapus setelah 15 hari/);
+// Keputusan Ko 26 Des 2026: lama penyimpanan foto tidak ditampilkan di layar karyawan.
+assert.match(app, /if \(r\.uploadStatus === 'EXPIRED'\) return '';/);
+assert.doesNotMatch(app, /dihapus setelah \d+ hari/);
 assert.match(html, /Foto disimpan secara privat di Supabase Storage/);
 assert.doesNotMatch(html, /Foto disimpan di penyimpanan file \(Firebase Storage\)/);
 
@@ -100,7 +102,8 @@ assert.match(migration, /Foto privat tidak boleh menyimpan URL permanen/);
 assert.doesNotMatch(migration, /bytea/);
 
 // Pembersih menghapus lewat Storage API dan menandai metadata EXPIRED.
-assert.match(cleanup, /15 \* 24 \* 60 \* 60 \* 1000/);
+// Kebijakan Owner 20 Des 2026: foto disimpan 3 hari (sebelumnya 15 hari).
+assert.match(cleanup, /Date\.now\(\) - 3 \* 24 \* 60 \* 60 \* 1000/);
 assert.match(cleanup, /bucket\.remove\(batch\)/);
 assert.match(cleanup, /upload_status: 'EXPIRED'/);
 assert.match(cleanup, /\.from\('leave_requests'\)/);
