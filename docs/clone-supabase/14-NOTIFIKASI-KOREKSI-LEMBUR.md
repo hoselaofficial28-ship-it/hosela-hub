@@ -40,7 +40,7 @@ Catatan: tampilan "Ditolak → Absen" di kalender dan MCP masih memakai konstant
 5. Secrets Edge Function: `WEB_PUSH_VAPID_PUBLIC`, `WEB_PUSH_VAPID_PRIVATE`,
    `PUSH_CRON_SECRET` (dari `.env.push`).
 6. Deploy Edge Function `kirim-push` dan `hosela-hub-mcp`.
-7. Terbitkan frontend (versi aset `20261226d`) lewat folder bersih, lalu
+7. Terbitkan frontend (versi aset `20261226e`) lewat folder bersih, lalu
    `node supabase-clone/tools/production-smoke.mjs`.
 8. Uji di HP: buka aplikasi dari layar utama → Nyalakan → Notifikasi → Kirim uji.
 

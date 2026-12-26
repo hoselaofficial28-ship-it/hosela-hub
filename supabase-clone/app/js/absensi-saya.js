@@ -206,7 +206,7 @@ function loadAbsensiSaya(paksa) {
   _asBulan = bulan;
   var daftar = document.getElementById('as-hari-list');
   if (daftar && (paksa || !_asData)) daftar.innerHTML = '<div class="empty-state">Memuat absensi...</div>';
-  if (paksa && typeof cacheClearAction === 'function') { cacheClearAction('getAbsensiMatrix'); cacheClearAction('getAbsensiCameraToday'); }
+  if (paksa && typeof cacheClearAction === 'function') { cacheClearAction('getAbsensiMatrixUser'); cacheClearAction('getAbsensiCameraToday'); }
   var selesai = 0, galat = '';
   function cek() {
     selesai++;
@@ -220,7 +220,9 @@ function loadAbsensiSaya(paksa) {
     else _asData = r;
     cek();
   }, function (e) { galat = 'Gagal memuat Absensi Saya: ' + String((e && e.message) || e || 'koneksi'); cek(); });
-  gasCall('getAbsensiMatrix', [bulan], function (r) {
+  // Karyawan hanya boleh membaca kalender dirinya sendiri (getAbsensiMatrixUser),
+  // bukan kalender tim (getAbsensiMatrix) yang ditolak RLS get_employee_schedule_month.
+  gasCall('getAbsensiMatrixUser', [currentUser.id, bulan], function (r) {
     if (!r || r.success === false) { galat = galat || ('Gagal memuat kalender: ' + ((r && r.msg) || 'tidak ada balasan')); cek(); return; }
     var users = r.users || [];
     _asMatrix = users.filter(function (u) { return String(u.id) === String(currentUser.id); })[0] || { id: currentUser.id, days: {} };

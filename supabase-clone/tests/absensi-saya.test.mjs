@@ -145,9 +145,13 @@ const MATRIX = { success: true, users: [{ id: 'u1', days: {
   21: { absen: true, absenOtomatis: true, absenSebab: 'TANPA_TAP' },
 } }] };
 jawab.getAbsensiSaya = DATA;
-jawab.getAbsensiMatrix = MATRIX;
+jawab.getAbsensiMatrixUser = MATRIX;
 ctx.loadAbsensiSaya(true);
-assert.deepEqual(panggilan.slice(0, 2).map((p) => p[0]), ['getAbsensiSaya', 'getAbsensiMatrix']);
+assert.deepEqual(panggilan.slice(0, 2).map((p) => p[0]), ['getAbsensiSaya', 'getAbsensiMatrixUser']);
+// Regresi 20261226e: karyawan HARUS minta kalender dirinya sendiri (userId, bulan),
+// bukan getAbsensiMatrix (kalender tim) yang ditolak RLS "Akses jadwal tim ditolak".
+assert.deepEqual(panggilan[1][1], ['u1', '2026-12'], 'kalender Absensi Saya pakai userId sendiri + bulan');
+assert.ok(!panggilan.some((p) => p[0] === 'getAbsensiMatrix'), 'Absensi Saya tidak boleh memanggil kalender tim getAbsensiMatrix');
 const hari = elemen('as-hari-list').innerHTML;
 assert.equal((hari.match(/<div class="as-hari( as-hari-merah)?">/g) || []).length, 5, 'hanya hari yang ada catatannya, tidak ada hari depan');
 assert.ok(hari.indexOf('Sab, 26 Des') < hari.indexOf('Jum, 25 Des'), 'terbaru di atas');

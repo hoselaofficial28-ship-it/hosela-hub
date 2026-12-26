@@ -1,4 +1,4 @@
-const APP_VERSION = '20261226d';
+const APP_VERSION = '20261226e';
 const CACHE_NAME = 'hosela-hub-' + APP_VERSION;
 const ASSETS = [
   './',
